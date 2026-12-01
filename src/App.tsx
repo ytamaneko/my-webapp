@@ -70,6 +70,9 @@ function App() {
   const [confirmNewPassword, setConfirmNewPassword] = useState('')
   const [passwordChanging, setPasswordChanging] = useState(false)
 
+  const [chipBalance, setChipBalance] = useState<number | null>(null)
+  const [walletLoading, setWalletLoading] = useState(false)
+
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
       setUser(data.session?.user ?? null)
@@ -148,6 +151,43 @@ async function loadMemos(
   setMemos(result)
 }
 
+async function loadWallet() {
+  setWalletLoading(true)
+
+  try {
+    const { data, error } = await supabase.auth.getSession()
+
+    if (error || !data.session) {
+      throw new Error('ログイン情報を取得できません')
+    }
+
+    const response = await fetch('/api/casino/wallet', {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${data.session.access_token}`,
+      },
+    })
+
+    const result = await response.json()
+
+    if (!response.ok) {
+      throw new Error(result.error || '残高取得に失敗しました')
+    }
+
+    setChipBalance(Number(result.balance))
+  } catch (error) {
+    setChipBalance(null)
+
+    setMessage(
+      error instanceof Error
+        ? error.message
+        : 'チップ残高を取得できませんでした'
+    )
+  } finally {
+    setWalletLoading(false)
+  }
+}
+
 useEffect(() => {
   if (user) {
     loadMemos(
@@ -156,6 +196,14 @@ useEffect(() => {
     )
   } else {
     setMemos([])
+  }
+}, [user])
+
+useEffect(() => {
+  if (user) {
+    loadWallet()
+  } else {
+    setChipBalance(null)
   }
 }, [user])
 
@@ -379,7 +427,28 @@ async function deleteMemo(id: number) {
           </nav>
         )}
       </div>
-      <h1>マイメモアプリ</h1>
+      <h1>MY CASINO</h1>
+
+      {user && (
+        <section className="casino-wallet">
+          <p>YOUR CHIP BALANCE</p>
+
+          <h2>
+            {walletLoading
+              ? '読み込み中...'
+              : chipBalance !== null
+                ? `${chipBalance.toLocaleString('ja-JP')} CHIPS`
+                : '残高を取得できません'}
+          </h2>
+
+          <button
+            onClick={loadWallet}
+            disabled={walletLoading}
+          >
+            残高を更新
+          </button>
+        </section>
+      )}
 
       {message && <p>{message}</p>}
 

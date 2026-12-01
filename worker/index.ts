@@ -370,6 +370,58 @@ async function loginAdmin(
   })
 }
 
+async function getCasinoWallet(
+  request: Request,
+  env: Env
+) {
+  // ログイン情報を取得
+  const authorization = request.headers.get('Authorization')
+  const token = authorization?.match(/^Bearer\s+(.+)$/i)?.[1]
+
+  if (!token) {
+    return json({ error: 'ログインが必要です' }, 401)
+  }
+
+  const { admin, public: publicClient } =
+    createSupabaseClients(env)
+
+  // Supabaseでユーザー認証を確認
+  const { data, error: authError } =
+    await publicClient.auth.getUser(token)
+
+  if (authError || !data.user) {
+    return json({ error: '認証情報が無効です' }, 401)
+  }
+
+  // 認証済みユーザーの残高だけ取得
+  const { data: wallet, error: walletError } =
+    await admin
+      .from('casino_wallets')
+      .select('balance')
+      .eq('user_id', data.user.id)
+      .maybeSingle()
+
+  if (walletError) {
+    console.error('wallet lookup failed:', {
+      code: walletError.code,
+      message: walletError.message,
+    })
+
+    return json({ error: 'チップ残高を取得できませんでした' }, 500)
+  }
+
+  if (!wallet) {
+    return json({ error: 'チップ口座が見つかりません' }, 404)
+  }
+
+  return json({
+    success: true,
+    balance: Number(wallet.balance),
+    username: data.user.user_metadata?.username ?? null,
+    role: data.user.app_metadata?.role ?? 'user',
+  })
+}
+
 export default {
   async fetch(request: Request, env: Env) {
     const url = new URL(request.url)
@@ -383,6 +435,13 @@ export default {
           success: true,
           message: 'Cloudflare Worker is running',
         })
+      }
+
+      if (
+        request.method === 'GET' &&
+        url.pathname === '/api/casino/wallet'
+      ) {
+        return await getCasinoWallet(request, env)
       }
 
       if (request.method !== 'POST') {

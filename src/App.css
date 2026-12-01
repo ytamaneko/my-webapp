@@ -301,3 +301,30 @@ body {
 #root {
   min-height: 100vh;
 }
+
+.casino-wallet {
+  max-width: 400px;
+  margin: 20px auto;
+  padding: 20px;
+  text-align: center;
+  background: #123d2d;
+  color: white;
+  border: 2px solid #c9a64a;
+  border-radius: 14px;
+}
+
+.casino-wallet p {
+  font-size: 13px;
+  letter-spacing: 2px;
+}
+
+.casino-wallet h2 {
+  color: #f4d36b;
+  font-size: 28px;
+}
+
+.casino-wallet button {
+  padding: 9px 18px;
+  border-radius: 7px;
+  cursor: pointer;
+}
