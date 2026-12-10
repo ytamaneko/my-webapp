@@ -6,14 +6,6 @@ import type { User } from '@supabase/supabase-js'
 import { supabase } from './supabase'
 import './App.css'
 
-type Memo = {
-  id: number
-  user_id: string
-  title: string
-  content: string | null
-  username?: string
-}
-
 type AccountType = 'user' | 'admin'
 
 type ApiResult = {
@@ -59,9 +51,6 @@ function App() {
 
   const [isRegister, setIsRegister] = useState(false)
 
-  const [title, setTitle] = useState('')
-  const [content, setContent] = useState('')
-  const [memos, setMemos] = useState<Memo[]>([])
   const [message, setMessage] = useState('')
 
   const [menuOpen, setMenuOpen] = useState(false)
@@ -93,70 +82,6 @@ function App() {
 
     return () => data.subscription.unsubscribe()
   }, [])
-
-async function loadMemos(
-  userId: string,
-  admin: boolean
-) {
-  let query = supabase
-    .from('memos')
-    .select('id, user_id, title, content')
-    .order('created_at', { ascending: false })
-
-  if (!admin) {
-    query = query.eq('user_id', userId)
-  }
-
-  const { data, error } = await query
-
-  if (error) {
-    setMessage(error.message)
-    return
-  }
-
-  const memoRows = data ?? []
-
-  // 一般ユーザーには自分のメモだけ表示
-  if (!admin || memoRows.length === 0) {
-    setMemos(memoRows)
-    return
-  }
-
-  // 管理者の場合は投稿者のユーザーIDを取得
-  const userIds = [
-    ...new Set(memoRows.map(memo => memo.user_id))
-  ]
-
-  // profilesからユーザー名を取得
-  const { data: profiles, error: profileError } =
-    await supabase
-      .from('profiles')
-      .select('id, username')
-      .in('id', userIds)
-
-  if (profileError) {
-    setMessage('投稿者のユーザー名を取得できませんでした')
-    setMemos(memoRows)
-    return
-  }
-
-  // ユーザーIDとユーザー名を対応させる
-  const usernameMap = new Map(
-    (profiles ?? []).map(profile => [
-      profile.id,
-      profile.username
-    ])
-  )
-
-  // メモに投稿者名を追加
-  const result = memoRows.map(memo => ({
-    ...memo,
-    username: usernameMap.get(memo.user_id)
-      ?? 'ユーザー情報なし'
-  }))
-
-  setMemos(result)
-}
 
 async function loadWallet() {
   setWalletLoading(true)
@@ -194,17 +119,6 @@ async function loadWallet() {
     setWalletLoading(false)
   }
 }
-
-useEffect(() => {
-  if (user) {
-    loadMemos(
-      user.id,
-      user.app_metadata?.role === 'admin'
-    )
-  } else {
-    setMemos([])
-  }
-}, [user])
 
 useEffect(() => {
   if (user) {
@@ -333,59 +247,6 @@ useEffect(() => {
       setPasswordChanging(false)
     }
   }
-
-  async function addMemo() {
-    if (!user || !title.trim()) return
-
-    const { error } = await supabase
-      .from('memos')
-      .insert({
-        title: title.trim(),
-        content,
-        user_id: user.id,
-      })
-
-    if (error) {
-      setMessage(error.message)
-      return
-    }
-
-    setTitle('')
-    setContent('')
-    setMessage('メモを保存しました')
-
-    await loadMemos(
-      user.id,
-      user.app_metadata?.role === 'admin'
-)
-  }
-
-async function deleteMemo(id: number) {
-  if (!user) return
-
-  let query = supabase
-    .from('memos')
-    .delete()
-    .eq('id', id)
-
-  if (user.app_metadata?.role !== 'admin') {
-    query = query.eq('user_id', user.id)
-  }
-
-  const { error } = await query
-
-  if (error) {
-    setMessage(error.message)
-    return
-  }
-
-  setMessage('メモを削除しました')
-
-  await loadMemos(
-    user.id,
-    user.app_metadata?.role === 'admin'
-  )
-}
 
   const isAdmin = user?.app_metadata?.role === 'admin'
 
@@ -668,45 +529,7 @@ async function deleteMemo(id: number) {
             </section>
           )}
               
-          <h2>メモを追加</h2>
-
-          <input
-            placeholder="タイトル"
-            value={title}
-            onChange={e => setTitle(e.target.value)}
-          />
-
-          <textarea
-            placeholder="内容"
-            value={content}
-            onChange={e => setContent(e.target.value)}
-          />
-
-          <button onClick={addMemo}>
-            保存する
-          </button>
-
-          <h2>保存したメモ</h2>
-
-          {memos.map(memo => (
-            <article key={memo.id}>
-              <h3>{memo.title}</h3>
-
-              {isAdmin && (
-                <p>
-                 投稿者：{memo.username ?? '不明'}
-                </p>
-              )}
-
-             <p>{memo.content}</p>
-
-              <button
-                onClick={() => deleteMemo(memo.id)}
-              >
-                削除
-              </button>
-            </article>
-          ))}
+          
         </section>
       )}
     </main>
