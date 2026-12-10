@@ -374,7 +374,6 @@ async function getCasinoWallet(
   request: Request,
   env: Env
 ) {
-  // ログイン情報を取得
   const authorization = request.headers.get('Authorization')
   const token = authorization?.match(/^Bearer\s+(.+)$/i)?.[1]
 
@@ -385,7 +384,6 @@ async function getCasinoWallet(
   const { admin, public: publicClient } =
     createSupabaseClients(env)
 
-  // Supabaseでユーザー認証を確認
   const { data, error: authError } =
     await publicClient.auth.getUser(token)
 
@@ -393,11 +391,10 @@ async function getCasinoWallet(
     return json({ error: '認証情報が無効です' }, 401)
   }
 
-  // 認証済みユーザーの残高だけ取得
   const { data: wallet, error: walletError } =
     await admin
       .from('casino_wallets')
-      .select('balance')
+      .select('balance, slot_free_spins, slot_replay_bet')
       .eq('user_id', data.user.id)
       .maybeSingle()
 
@@ -417,6 +414,11 @@ async function getCasinoWallet(
   return json({
     success: true,
     balance: Number(wallet.balance),
+    slotFreeSpins: Number(wallet.slot_free_spins ?? 0),
+    slotReplayBet:
+      wallet.slot_replay_bet == null
+        ? null
+        : Number(wallet.slot_replay_bet),
     username: data.user.user_metadata?.username ?? null,
     role: data.user.app_metadata?.role ?? 'user',
   })
@@ -905,6 +907,271 @@ async function blackjackAction(
 }
 
 
+const SLOT_SYMBOLS = [
+  'replay',
+  'grape',
+  'seven',
+  'b',
+  'cherry',
+  'bell',
+  'horse',
+] as const
+
+type SlotSymbol = typeof SLOT_SYMBOLS[number]
+
+type SlotWeight = readonly [SlotSymbol, number]
+
+const SLOT_REEL_WEIGHTS: {
+  left: readonly SlotWeight[]
+  middle: readonly SlotWeight[]
+  right: readonly SlotWeight[]
+} = {
+  left: [
+    ['replay', 25],
+    ['grape', 25],
+    ['seven', 10],
+    ['b', 10],
+    ['cherry', 10],
+    ['bell', 10],
+    ['horse', 10],
+  ],
+  middle: [
+    ['replay', 25],
+    ['grape', 25],
+    ['seven', 5],
+    ['b', 5],
+    ['cherry', 5],
+    ['bell', 20],
+    ['horse', 15],
+  ],
+  right: [
+    ['replay', 25],
+    ['grape', 25],
+    ['seven', 5],
+    ['b', 5],
+    ['cherry', 10],
+    ['bell', 20],
+    ['horse', 15],
+  ],
+}
+
+function weightedSlotPick(
+  weights: readonly SlotWeight[],
+): SlotSymbol {
+  const roll = secureRandomInt(100)
+  let cumulative = 0
+
+  for (const [symbol, probability] of weights) {
+    cumulative += probability
+
+    if (roll < cumulative) {
+      return symbol
+    }
+  }
+
+  throw new Error('Invalid slot reel probability')
+}
+
+function createSlotSymbols(): SlotSymbol[] {
+  return [
+    weightedSlotPick(SLOT_REEL_WEIGHTS.left),
+    weightedSlotPick(SLOT_REEL_WEIGHTS.middle),
+    weightedSlotPick(SLOT_REEL_WEIGHTS.right),
+  ]
+}
+
+// 同じリクエストの再送時には既存の結果を返す
+async function findExistingSlot(
+  admin: ReturnType<typeof createSupabaseClients>['admin'],
+  userId: string,
+  requestId: string,
+  bet: number
+) {
+  const { data: existing, error } = await admin
+    .from('casino_slot_games')
+    .select('*')
+    .eq('user_id', userId)
+    .eq('request_id', requestId)
+    .maybeSingle()
+
+  if (error) {
+    throw new Error('SLOT_HISTORY_LOOKUP_FAILED')
+  }
+
+  if (!existing) return null
+
+  if (Number(existing.bet) !== bet) {
+    throw new Error('IDEMPOTENCY_KEY_REUSED')
+  }
+
+  const { data: wallet, error: walletError } = await admin
+    .from('casino_wallets')
+    .select('balance, slot_free_spins, slot_replay_bet')
+    .eq('user_id', userId)
+    .single()
+
+  if (walletError || !wallet) {
+    throw new Error('WALLET_LOOKUP_FAILED')
+  }
+
+  return {
+    success: true,
+    gameId: existing.id,
+    symbols: existing.symbols as SlotSymbol[],
+    bet: Number(existing.bet),
+    multiplier: Number(existing.multiplier),
+    payout: Number(existing.payout),
+    netResult: Number(existing.net_result),
+    result: existing.result,
+    balance: Number(wallet.balance),
+
+    freeSpinUsed: Boolean(existing.is_free_spin),
+    freeSpinAwarded: Boolean(existing.free_spin_awarded),
+    freeSpinsRemaining: Number(wallet.slot_free_spins ?? 0),
+    nextFreeSpinBet:
+      wallet.slot_replay_bet == null
+        ? null
+        : Number(wallet.slot_replay_bet),
+
+    duplicate: true,
+  }
+}
+
+// スロット抽選API
+async function spinSlots(
+  request: Request,
+  env: Env
+) {
+  const auth = await authenticateBlackjackRequest(request, env)
+
+  if (!auth) {
+    return json({ error: 'ログインが必要です' }, 401)
+  }
+
+  const body = await readBody(request)
+
+  if (!body) {
+    return json({ error: '入力内容が不正です' }, 400)
+  }
+
+  const bet = body.bet
+  const requestId = body.requestId
+
+  if (
+    typeof bet !== 'number' ||
+    !Number.isInteger(bet) ||
+    bet < 100 ||
+    bet > 1000 ||
+    bet % 100 !== 0
+  ) {
+    return json({
+      error: 'ベットは100～1000チップ、100チップ単位で指定してください',
+    }, 400)
+  }
+
+  if (
+    typeof requestId !== 'string' ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId)
+  ) {
+    return json({ error: 'リクエストIDが不正です' }, 400)
+  }
+
+  try {
+    // 前回成功した同じリクエストなら結果を再利用
+    const previous = await findExistingSlot(
+      auth.admin,
+      auth.user.id,
+      requestId,
+      bet
+    )
+
+    if (previous) {
+      return json(previous)
+    }
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      error.message === 'IDEMPOTENCY_KEY_REUSED'
+    ) {
+      return json({
+        error: 'このリクエストIDは別のベットに使用されています',
+      }, 409)
+    }
+
+    return json({ error: '履歴を確認できませんでした' }, 500)
+  }
+
+  // 抽選は必ずWorker側で実施
+  const symbols = createSlotSymbols()
+
+  const { data, error } = await auth.admin.rpc(
+    'casino_slots_spin',
+    {
+      p_user_id: auth.user.id,
+      p_request_id: requestId,
+      p_bet: bet,
+      p_symbols: symbols,
+    }
+  )
+
+  if (error || !data) {
+    const message = error?.message ?? ''
+
+    // 同じリクエストが並行して実行された場合の再確認
+    if (message.includes('IDEMPOTENCY_KEY_REUSED')) {
+      try {
+        const previous = await findExistingSlot(
+          auth.admin,
+          auth.user.id,
+          requestId,
+          bet
+        )
+
+        if (previous) {
+          return json(previous)
+        }
+      } catch {
+        // 下のエラー処理へ
+      }
+    }
+
+    if (message.includes('INSUFFICIENT_CHIPS')) {
+      return json({ error: 'チップが不足しています' }, 400)
+    }
+
+    console.error('slot spin failed:', {
+      code: error?.code,
+      message,
+    })
+
+    return json({ error: 'スロットの精算に失敗しました' }, 500)
+  }
+
+  return json({
+    success: true,
+    gameId: data.game_id,
+    symbols: data.symbols,
+    bet: Number(data.bet),
+    multiplier: Number(data.multiplier),
+    payout: Number(data.payout),
+    netResult: Number(data.net_result),
+    result: data.result,
+    balance: Number(data.balance),
+
+    // 無料ゲーム情報
+    freeSpinUsed: Boolean(data.free_spin_used),
+    freeSpinAwarded: Boolean(data.free_spin_awarded),
+    freeSpinsRemaining: Number(data.free_spins_remaining ?? 0),
+    nextFreeSpinBet:
+      data.next_free_spin_bet == null
+        ? null
+        : Number(data.next_free_spin_bet),
+
+    duplicate: Boolean(data.duplicate),
+  })
+}
+
+
 export default {
   async fetch(request: Request, env: Env) {
     const url = new URL(request.url)
@@ -948,6 +1215,14 @@ export default {
         url.pathname === '/api/casino/blackjack/action'
       ) {
         return await blackjackAction(request, env)
+      }
+
+      // スロット抽選
+      if (
+        request.method === 'POST' &&
+        url.pathname === '/api/casino/slots/spin'
+      ) {
+        return await spinSlots(request, env)
       }
 
       if (request.method !== 'POST') {

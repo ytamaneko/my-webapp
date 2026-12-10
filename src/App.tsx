@@ -1,4 +1,5 @@
 import Blackjack from './pages/Blackjack'
+import Slots from './pages/Slots'
 import { useEffect, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { supabase } from './supabase'
@@ -74,7 +75,7 @@ function App() {
   const [walletLoading, setWalletLoading] = useState(false)
 
   const [activeGame, setActiveGame] =
-  useState<'home' | 'blackjack'>('home')
+    useState<'home' | 'blackjack' | 'slots'>('home')
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -547,6 +548,11 @@ async function deleteMemo(id: number) {
           onBack={() => setActiveGame('home')}
           onBalanceChange={setChipBalance}
         />
+      ) : activeGame === 'slots' ? (
+        <Slots
+          onBack={() => setActiveGame('home')}
+          onBalanceChange={setChipBalance}
+        />
       ) : (
         <section>
           <h2>マイページ</h2>
@@ -568,6 +574,13 @@ async function deleteMemo(id: number) {
             onClick={() => setActiveGame('blackjack')}
           >
             🃏 ブラックジャックを遊ぶ
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveGame('slots')}
+          >
+            🎰 スロットを遊ぶ
           </button>
 
           <button onClick={logout}>
