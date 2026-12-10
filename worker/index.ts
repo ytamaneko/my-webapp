@@ -422,6 +422,489 @@ async function getCasinoWallet(
   })
 }
 
+
+type BlackjackCard = {
+  rank: string
+  suit: string
+}
+
+type BlackjackResult = {
+  result: string
+  payout: number
+}
+
+// 暗号学的に安全な整数乱数
+function secureRandomInt(maxExclusive: number): number {
+  const range = 0x100000000
+  const limit = Math.floor(range / maxExclusive) * maxExclusive
+  const buffer = new Uint32Array(1)
+
+  let value: number
+
+  do {
+    crypto.getRandomValues(buffer)
+    value = buffer[0]
+  } while (value >= limit)
+
+  return value % maxExclusive
+}
+
+// 52枚のカードを生成してシャッフル
+function createBlackjackDeck(): BlackjackCard[] {
+  const suits = ['hearts', 'diamonds', 'clubs', 'spades']
+  const ranks = [
+    'A', '2', '3', '4', '5', '6', '7',
+    '8', '9', '10', 'J', 'Q', 'K',
+  ]
+
+  const deck: BlackjackCard[] = []
+
+  for (const suit of suits) {
+    for (const rank of ranks) {
+      deck.push({ rank, suit })
+    }
+  }
+
+  for (let i = deck.length - 1; i > 0; i--) {
+    const j = secureRandomInt(i + 1)
+    ;[deck[i], deck[j]] = [deck[j], deck[i]]
+  }
+
+  return deck
+}
+
+// 手札の合計点
+function blackjackScore(cards: BlackjackCard[]): number {
+  let total = 0
+  let aces = 0
+
+  for (const card of cards) {
+    if (card.rank === 'A') {
+      total += 11
+      aces++
+    } else if (['K', 'Q', 'J'].includes(card.rank)) {
+      total += 10
+    } else {
+      total += Number(card.rank)
+    }
+  }
+
+  while (total > 21 && aces > 0) {
+    total -= 10
+    aces--
+  }
+
+  return total
+}
+
+function isBlackjack(cards: BlackjackCard[]): boolean {
+  return cards.length === 2 && blackjackScore(cards) === 21
+}
+
+// ディーラーは17以上でSTAND
+function playDealer(
+  dealerCards: BlackjackCard[],
+  deck: BlackjackCard[]
+): void {
+  while (blackjackScore(dealerCards) < 17) {
+    const nextCard = deck.pop()
+
+    if (!nextCard) {
+      throw new Error('DECK_EMPTY')
+    }
+
+    dealerCards.push(nextCard)
+  }
+}
+
+// 通常勝負の精算
+function resolveBlackjack(
+  playerCards: BlackjackCard[],
+  dealerCards: BlackjackCard[],
+  bet: number
+): BlackjackResult {
+  const playerScore = blackjackScore(playerCards)
+  const dealerScore = blackjackScore(dealerCards)
+
+  if (playerScore > 21) {
+    return { result: 'player_bust', payout: 0 }
+  }
+
+  if (dealerScore > 21) {
+    return { result: 'dealer_bust', payout: bet * 2 }
+  }
+
+  if (playerScore > dealerScore) {
+    return { result: 'player_win', payout: bet * 2 }
+  }
+
+  if (playerScore < dealerScore) {
+    return { result: 'dealer_win', payout: 0 }
+  }
+
+  return { result: 'push', payout: bet }
+}
+
+// Bearer Tokenによる本人確認
+async function authenticateBlackjackRequest(
+  request: Request,
+  env: Env
+) {
+  const token = request.headers
+    .get('Authorization')
+    ?.match(/^Bearer\s+(.+)$/i)?.[1]
+
+  if (!token) return null
+
+  const clients = createSupabaseClients(env)
+
+  const { data, error } =
+    await clients.public.auth.getUser(token)
+
+  if (error || !data.user) return null
+
+  return {
+    user: data.user,
+    admin: clients.admin,
+  }
+}
+
+async function getCurrentBlackjack(
+  request: Request,
+  env: Env
+) {
+  const auth = await authenticateBlackjackRequest(request, env)
+
+  if (!auth) {
+    return json({ error: 'ログインが必要です' }, 401)
+  }
+
+  const { data: game, error } = await auth.admin
+    .from('casino_blackjack_games')
+    .select('*')
+    .eq('user_id', auth.user.id)
+    .eq('status', 'active')
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+
+  if (error) {
+    console.error('current blackjack lookup failed:', {
+      code: error.code,
+      message: error.message,
+    })
+
+    return json({ error: 'ゲーム情報を取得できませんでした' }, 500)
+  }
+
+  if (!game) {
+    return json({
+      success: true,
+      current: null,
+    })
+  }
+
+  const playerCards = game.player_cards as BlackjackCard[]
+  const dealerCards = game.dealer_cards as BlackjackCard[]
+
+  return json({
+    success: true,
+    current: {
+      gameId: game.id,
+      bet: Number(game.bet),
+      status: 'active',
+      result: null,
+      payout: 0,
+      playerCards,
+      playerScore: blackjackScore(playerCards),
+      dealerCards: [dealerCards[0]],
+      dealerHoleCardHidden: true,
+    },
+  })
+}
+
+// ゲーム開始
+async function startBlackjack(
+  request: Request,
+  env: Env
+) {
+  const auth = await authenticateBlackjackRequest(request, env)
+
+  if (!auth) {
+    return json({ error: 'ログインが必要です' }, 401)
+  }
+
+  const body = await readBody(request)
+  if (!body) {
+    return json({ error: '入力内容が不正です' }, 400)
+  }
+
+  const bet = body.bet
+
+  if (
+    typeof bet !== 'number' ||
+    !Number.isInteger(bet) ||
+    bet < 100 ||
+    bet > 1000 ||
+    bet % 100 !== 0
+  ) {
+    return json({
+      error: 'ベットは100～1000チップ、100チップ単位で指定してください',
+    }, 400)
+  }
+
+  const deck = createBlackjackDeck()
+
+  // プレイヤーとディーラーに2枚ずつ配る
+  const playerCards = [
+    deck.pop()!,
+    deck.pop()!,
+  ]
+
+  const dealerCards = [
+    deck.pop()!,
+    deck.pop()!,
+  ]
+
+  const playerNatural = isBlackjack(playerCards)
+  const dealerNatural = isBlackjack(dealerCards)
+
+  let status: 'active' | 'settled' = 'active'
+  let result: string | null = null
+  let payout = 0
+
+  // 初期ブラックジャックの判定
+  if (playerNatural && dealerNatural) {
+    status = 'settled'
+    result = 'push'
+    payout = bet
+  } else if (playerNatural) {
+    status = 'settled'
+    result = 'blackjack'
+    payout = bet * 2.5
+  } else if (dealerNatural) {
+    status = 'settled'
+    result = 'dealer_blackjack'
+    payout = 0
+  }
+
+  const { data, error } = await auth.admin.rpc(
+    'casino_blackjack_start',
+    {
+      p_user_id: auth.user.id,
+      p_bet: bet,
+      p_player_cards: playerCards,
+      p_dealer_cards: dealerCards,
+      p_remaining_deck: deck,
+      p_status: status,
+      p_result: result,
+      p_payout: payout,
+    }
+  )
+
+  if (error || !data) {
+    const message = error?.message ?? ''
+
+    if (message.includes('INSUFFICIENT_CHIPS')) {
+      return json({ error: 'チップが不足しています' }, 400)
+    }
+
+    console.error('blackjack start failed:', {
+      code: error?.code,
+      message,
+    })
+
+    return json({ error: 'ゲームを開始できませんでした' }, 500)
+  }
+
+  return json({
+    success: true,
+    gameId: data.game_id,
+    bet,
+    status,
+    result,
+    payout,
+    balance: data.balance,
+    playerCards,
+    playerScore: blackjackScore(playerCards),
+    dealerCards: status === 'settled'
+      ? dealerCards
+      : [dealerCards[0]],
+    dealerHoleCardHidden: status === 'active',
+  })
+}
+
+// HIT・STAND・DOUBLE
+async function blackjackAction(
+  request: Request,
+  env: Env
+) {
+  const auth = await authenticateBlackjackRequest(request, env)
+
+  if (!auth) {
+    return json({ error: 'ログインが必要です' }, 401)
+  }
+
+  const body = await readBody(request)
+
+  if (
+    !body ||
+    typeof body.gameId !== 'string' ||
+    !['hit', 'stand', 'double'].includes(String(body.action))
+  ) {
+    return json({ error: '操作内容が不正です' }, 400)
+  }
+
+  const { data: game, error: loadError } =
+    await auth.admin
+      .from('casino_blackjack_games')
+      .select('*')
+      .eq('id', body.gameId)
+      .eq('user_id', auth.user.id)
+      .maybeSingle()
+
+  if (loadError) {
+    console.error('blackjack game lookup failed:', {
+      code: loadError.code,
+      message: loadError.message,
+    })
+
+    return json({ error: 'ゲーム情報を取得できませんでした' }, 500)
+  }
+
+  if (!game) {
+    return json({ error: 'ゲームが見つかりません' }, 404)
+  }
+
+  if (game.status !== 'active') {
+    return json({ error: 'このゲームは終了しています' }, 409)
+  }
+
+  const playerCards = [
+    ...(game.player_cards as BlackjackCard[]),
+  ]
+
+  const dealerCards = [
+    ...(game.dealer_cards as BlackjackCard[]),
+  ]
+
+  const deck = [
+    ...(game.remaining_deck as BlackjackCard[]),
+  ]
+
+  const action = String(body.action)
+
+  let newStatus: 'active' | 'settled' = 'active'
+  let result: string | null = null
+  let payout = 0
+  let additionalBet = 0
+
+  if (action === 'double') {
+    if (game.version !== 1 || playerCards.length !== 2) {
+      return json({
+        error: 'DOUBLEは最初の2枚のときだけ使用できます',
+      }, 400)
+    }
+
+    additionalBet = Number(game.bet)
+  }
+
+  // HITまたはDOUBLEで1枚引く
+  if (action === 'hit' || action === 'double') {
+    const nextCard = deck.pop()
+
+    if (!nextCard) {
+      return json({ error: 'カードが不足しています' }, 500)
+    }
+
+    playerCards.push(nextCard)
+  }
+
+  const playerScore = blackjackScore(playerCards)
+
+  // バースト
+  if (playerScore > 21) {
+    newStatus = 'settled'
+    result = 'player_bust'
+    payout = 0
+  } else if (action === 'stand' || action === 'double' || playerScore === 21) {
+    // ディーラーのプレイ
+    playDealer(dealerCards, deck)
+
+    const newBet = Number(game.bet) + additionalBet
+
+    const round = resolveBlackjack(
+      playerCards,
+      dealerCards,
+      newBet
+    )
+
+    newStatus = 'settled'
+    result = round.result
+    payout = round.payout
+  }
+
+  // DB側でゲーム更新・残高精算を一括処理
+  const { data, error } = await auth.admin.rpc(
+    'casino_blackjack_advance',
+    {
+      p_game_id: game.id,
+      p_user_id: auth.user.id,
+      p_expected_version: game.version,
+      p_player_cards: playerCards,
+      p_dealer_cards: dealerCards,
+      p_remaining_deck: deck,
+      p_new_status: newStatus,
+      p_result: result,
+      p_additional_bet: additionalBet,
+      p_payout: payout,
+    }
+  )
+
+  if (error || !data) {
+    const message = error?.message ?? ''
+
+    if (message.includes('INSUFFICIENT_CHIPS')) {
+      return json({ error: 'チップが不足しています' }, 400)
+    }
+
+    if (
+      message.includes('GAME_VERSION_CONFLICT') ||
+      message.includes('GAME_ALREADY_SETTLED')
+    ) {
+      return json({
+        error: 'ゲーム状態が更新されています。再読み込みしてください。',
+      }, 409)
+    }
+
+    console.error('blackjack action failed:', {
+      code: error?.code,
+      message,
+    })
+
+    return json({ error: 'ゲーム処理に失敗しました' }, 500)
+  }
+
+  return json({
+    success: true,
+    gameId: game.id,
+    status: newStatus,
+    action,
+    result,
+    bet: Number(game.bet) + additionalBet,
+    payout,
+    balance: data.balance,
+    version: data.version,
+    playerCards,
+    playerScore,
+    dealerCards: newStatus === 'settled'
+      ? dealerCards
+      : [dealerCards[0]],
+    dealerHoleCardHidden: newStatus === 'active',
+  })
+}
+
+
 export default {
   async fetch(request: Request, env: Env) {
     const url = new URL(request.url)
@@ -442,6 +925,29 @@ export default {
         url.pathname === '/api/casino/wallet'
       ) {
         return await getCasinoWallet(request, env)
+      }
+
+      if (
+        request.method === 'GET' &&
+        url.pathname === '/api/casino/blackjack/current'
+      ) {
+        return await getCurrentBlackjack(request, env)
+      }
+
+      // ブラックジャック開始
+      if (
+        request.method === 'POST' &&
+        url.pathname === '/api/casino/blackjack/start'
+      ) {
+        return await startBlackjack(request, env)
+      }
+
+      // ブラックジャック操作
+      if (
+        request.method === 'POST' &&
+        url.pathname === '/api/casino/blackjack/action'
+      ) {
+        return await blackjackAction(request, env)
       }
 
       if (request.method !== 'POST') {

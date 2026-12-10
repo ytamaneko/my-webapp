@@ -1,0 +1,326 @@
+
+.blackjack-page {
+  width: 100%;
+  max-width: 760px;
+  margin: 25px auto;
+  padding: 20px;
+  box-sizing: border-box;
+  color: #ffffff;
+}
+
+.bj-header {
+  text-align: center;
+  margin-bottom: 24px;
+}
+
+.bj-header h1 {
+  margin: 12px 0 4px;
+  font-size: 32px;
+  letter-spacing: 3px;
+}
+
+.bj-header p {
+  color: #b9c9bf;
+  letter-spacing: 2px;
+  font-size: 12px;
+}
+
+.bj-back {
+  display: block;
+  margin-bottom: 15px;
+  padding: 9px 14px;
+  background: #173c2e;
+  color: white;
+  border: 1px solid #c9a64a;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.bj-balance {
+  padding: 17px;
+  margin-bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  background: #143c2d;
+  border: 1px solid #c9a64a;
+  border-radius: 12px;
+}
+
+.bj-balance span {
+  color: #d4dfd7;
+  font-size: 12px;
+  letter-spacing: 2px;
+}
+
+.bj-balance strong {
+  color: #f3d36f;
+  font-size: 30px;
+}
+
+.bj-message {
+  padding: 13px;
+  margin-bottom: 18px;
+  text-align: center;
+  background: #173d2d;
+  border: 1px solid #c9a64a;
+  border-radius: 9px;
+  line-height: 1.6;
+}
+
+.bj-loading {
+  text-align: center;
+  color: #555;
+}
+
+.bj-bet-panel {
+  padding: 25px 20px;
+  background: #174832;
+  border: 2px solid #c9a64a;
+  border-radius: 15px;
+  text-align: center;
+}
+
+.bj-bet-panel h2 {
+  color: #f3d36f;
+  letter-spacing: 2px;
+}
+
+.bj-bet-panel p {
+  color: #e1eae4;
+}
+
+.bj-bet-options {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin: 20px 0;
+}
+
+.bj-bet-options button {
+  padding: 12px 5px;
+  background: #ffffff;
+  color: #173d2d;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.bj-bet-options button.selected {
+  background: #f3d36f;
+  border-color: #ffffff;
+}
+
+.bj-primary {
+  width: 100%;
+  padding: 15px;
+  color: #173d2d;
+  background: #f3d36f;
+  border: none;
+  border-radius: 9px;
+  font-size: 17px;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.bj-primary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.bj-note {
+  font-size: 12px;
+  margin-top: 15px;
+}
+
+.bj-error {
+  color: #ffb8b8 !important;
+}
+
+.bj-table {
+  padding: 22px 15px;
+  background: radial-gradient(circle, #226c48, #103b29);
+  border: 3px solid #c9a64a;
+  border-radius: 30px;
+  text-align: center;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+}
+
+.bj-dealer,
+.bj-player {
+  padding: 15px 0;
+}
+
+.bj-dealer h2,
+.bj-player h2 {
+  color: #f3d36f;
+  font-size: 17px;
+  letter-spacing: 2px;
+}
+
+.bj-dealer p {
+  color: #e1eae4;
+  font-size: 12px;
+}
+
+.bj-cards {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 9px;
+  min-height: 106px;
+  align-items: center;
+  margin: 16px 0;
+}
+
+.bj-card {
+  width: 66px;
+  height: 94px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  padding: 7px 5px;
+  box-sizing: border-box;
+  background: #ffffff;
+  border: 1px solid #d8d8d8;
+  border-radius: 8px;
+  color: #181818;
+  box-shadow: 0 3px 7px rgba(0, 0, 0, 0.25);
+}
+
+.bj-card.red {
+  color: #cf2020;
+}
+
+.bj-card-rank {
+  align-self: flex-start;
+  font-size: 17px;
+  font-weight: bold;
+}
+
+.bj-card-symbol {
+  font-size: 32px;
+}
+
+.bj-card-back {
+  justify-content: center;
+  background: repeating-linear-gradient(
+    45deg,
+    #173c76,
+    #173c76 5px,
+    #244d91 5px,
+    #244d91 10px
+  );
+  border: 3px solid #ffffff;
+  color: #f3d36f;
+  font-size: 30px;
+}
+
+.bj-score {
+  color: #f3d36f;
+  font-size: 34px;
+  font-weight: bold;
+}
+
+.bj-table-divider {
+  height: 1px;
+  background: rgba(255, 255, 255, 0.25);
+  margin: 10px 0;
+}
+
+.bj-bet-info {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 15px 5px;
+  color: #ffffff;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.bj-bet-info strong {
+  color: #f3d36f;
+}
+
+.bj-actions {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.bj-action-button {
+  padding: 14px 5px;
+  border: 0;
+  border-radius: 8px;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.bj-action-button.hit {
+  background: #f3d36f;
+  color: #173d2d;
+}
+
+.bj-action-button.stand {
+  background: #ffffff;
+  color: #173d2d;
+}
+
+.bj-action-button.double {
+  background: #c5d9ce;
+  color: #173d2d;
+}
+
+.bj-action-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.bj-finished {
+  padding: 20px 5px 5px;
+}
+
+.bj-finished h2 {
+  color: #f3d36f;
+}
+
+.bj-footer {
+  margin-top: 20px;
+  color: #666666;
+  text-align: center;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+@media (max-width: 480px) {
+  .blackjack-page {
+    padding: 12px;
+  }
+
+  .bj-table {
+    padding: 15px 9px;
+    border-radius: 20px;
+  }
+
+  .bj-card {
+    width: 57px;
+    height: 82px;
+  }
+
+  .bj-card-symbol {
+    font-size: 27px;
+  }
+
+  .bj-actions {
+    gap: 6px;
+  }
+
+  .bj-action-button {
+    font-size: 12px;
+    padding: 13px 3px;
+  }
+}
