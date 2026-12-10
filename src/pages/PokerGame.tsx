@@ -1,0 +1,904 @@
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react'
+
+import { analyzePokerOdds } from './pokerOdds'
+import { supabase } from '../supabase'
+import './PokerGame.css'
+
+type PokerHandResult = {
+  handNumber: number
+  pot: number
+  board: string[]
+  winners: Array<{
+    userId: string
+    username: string
+    role: string
+    bestFive: string[]
+    payout: number
+  }>
+  sidePots: Array<{
+    name: string
+    amount: number
+    winners: string[]
+  }>
+}
+
+type PokerTableData = {
+  id: string
+  tableName: string
+  status: string
+  phase: string
+  maxPlayers: number
+  buyIn: number
+  smallBlind: number
+  bigBlind: number
+  handNumber: number
+  dealerSeat: number | null
+  smallBlindSeat: number | null
+  bigBlindSeat: number | null
+  turnSeat: number | null
+  pot: number
+  currentBet: number
+  minRaise: number
+  communityCards: string[]
+  version: number
+  lastResult: PokerHandResult | null
+}
+
+type PokerSeat = {
+  username: string
+  seatNo: number
+  stack: number
+  streetBet: number
+  handContribution: number
+  status: string
+  hasActed: boolean
+  isMe: boolean
+}
+
+type PokerSnapshot = {
+  success: boolean
+  table: PokerTableData
+  myHoleCards: string[]
+  players: PokerSeat[]
+}
+
+type Props = {
+  tableId: string
+}
+
+const SUIT_LABELS: Record<string, string> = {
+  S: '♠',
+  H: '♥',
+  D: '♦',
+  C: '♣',
+}
+
+const RANK_LABELS: Record<string, string> = {
+  T: '10',
+}
+
+const PHASE_LABELS: Record<string, string> = {
+  preflop: 'PREFLOP',
+  flop: 'FLOP',
+  turn: 'TURN',
+  river: 'RIVER',
+  showdown: 'SHOWDOWN',
+}
+
+function formatCard(card: string): {
+  rank: string
+  suit: string
+  red: boolean
+} {
+  const rank = card[0]
+  const suit = card[1]
+
+  return {
+    rank: RANK_LABELS[rank] ?? rank,
+    suit: SUIT_LABELS[suit] ?? '?',
+    red: suit === 'H' || suit === 'D',
+  }
+}
+
+function PlayingCard({
+  card,
+}: {
+  card: string
+}) {
+  const value = formatCard(card)
+
+  return (
+    <div className={`poker-playing-card ${value.red ? 'red' : ''}`}>
+      <strong>{value.rank}</strong>
+      <span>{value.suit}</span>
+    </div>
+  )
+}
+
+function CardBack() {
+  return (
+    <div className="poker-playing-card card-back">
+      <span>★</span>
+    </div>
+  )
+}
+
+async function pokerRequest<T>(
+  path: string,
+  options: RequestInit = {}
+): Promise<T> {
+  const { data, error } = await supabase.auth.getSession()
+
+  if (error || !data.session) {
+    throw new Error('ログイン情報を取得できません')
+  }
+
+  const response = await fetch(path, {
+    ...options,
+    headers: {
+      Authorization: `Bearer ${data.session.access_token}`,
+      ...(options.body
+        ? { 'Content-Type': 'application/json' }
+        : {}),
+      ...options.headers,
+    },
+  })
+
+  const result = await response.json() as T & {
+    error?: string
+  }
+
+  if (!response.ok) {
+    throw new Error(result.error || '通信に失敗しました')
+  }
+
+  return result
+}
+
+export default function PokerGame({ tableId }: Props) {
+  const [snapshot, setSnapshot] =
+    useState<PokerSnapshot | null>(null)
+
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [amountText, setAmountText] = useState('20')
+  const [message, setMessage] = useState('')
+  const [errorMessage, setErrorMessage] = useState('')
+
+  // ハンドの役と確率を計算
+    const odds = useMemo(() => {
+    if (
+        !snapshot ||
+        snapshot.myHoleCards.length !== 2 ||
+        snapshot.table.status !== 'playing'
+    ) {
+        return null
+    }
+
+    try {
+        return analyzePokerOdds(
+        snapshot.myHoleCards,
+        snapshot.table.communityCards
+        )
+    } catch (error) {
+        console.error('poker odds calculation failed:', error)
+        return null
+    }
+    }, [
+    snapshot?.myHoleCards.join(','),
+    snapshot?.table.communityCards.join(','),
+    snapshot?.table.status,
+    ])
+
+  // 最新の対戦状態を取得
+  const loadState = useCallback(async () => {
+    try {
+      const result = await pokerRequest<PokerSnapshot>(
+        `/api/casino/poker/table?tableId=${encodeURIComponent(tableId)}`
+      )
+
+      setSnapshot(result)
+      setErrorMessage('')
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : 'ゲーム情報を取得できませんでした'
+      )
+    } finally {
+      setLoading(false)
+    }
+  }, [tableId])
+
+  // 3秒ごとに対戦状態を更新
+  useEffect(() => {
+    void loadState()
+
+    const timer = window.setInterval(() => {
+      void loadState()
+    }, 3000)
+
+    return () => window.clearInterval(timer)
+  }, [loadState])
+
+  // アクション送信
+  async function sendAction(
+    action: string,
+    amount = 0
+  ) {
+    if (!snapshot || busy) return
+
+    setBusy(true)
+    setMessage('')
+    setErrorMessage('')
+
+    try {
+      await pokerRequest(
+        '/api/casino/poker/action',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            tableId,
+            action,
+            amount,
+            expectedVersion: snapshot.table.version,
+          }),
+        }
+      )
+
+      setMessage('アクションを受け付けました')
+      await loadState()
+
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : 'アクションに失敗しました'
+      )
+
+      await loadState()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // 次のハンドを開始
+    async function startNextHand() {
+    if (!snapshot || busy) return
+
+    setBusy(true)
+    setMessage('')
+    setErrorMessage('')
+
+    try {
+        await pokerRequest(
+        '/api/casino/poker/start',
+        {
+            method: 'POST',
+            body: JSON.stringify({ tableId }),
+        }
+        )
+
+        setMessage('次のハンドを開始しました')
+        await loadState()
+
+    } catch (error) {
+        setErrorMessage(
+        error instanceof Error
+            ? error.message
+            : '次のハンドを開始できませんでした'
+        )
+
+        await loadState()
+    } finally {
+        setBusy(false)
+    }
+    }
+
+  if (loading && !snapshot) {
+    return (
+      <section className="poker-game">
+        <p className="poker-game-loading">
+          ゲームを読み込んでいます...
+        </p>
+      </section>
+    )
+  }
+
+  if (!snapshot) {
+    return (
+      <section className="poker-game">
+        <p className="poker-game-error">
+          {errorMessage || 'ゲーム情報を取得できませんでした'}
+        </p>
+
+        <button onClick={() => void loadState()}>
+          再読み込み
+        </button>
+      </section>
+    )
+  }
+  // 役の計算結果を確認
+const { table, players, myHoleCards } = snapshot
+const me = players.find(player => player.isMe)
+
+// =====================================
+// 精算終了後の結果画面
+// =====================================
+
+if (table.status === 'waiting' && table.lastResult) {
+  const result = table.lastResult
+
+  return (
+    <section className="poker-game">
+
+      <header className="poker-game-header">
+        <div>
+          <span>HAND RESULT</span>
+          <strong>#{result.handNumber}</strong>
+        </div>
+
+        <div>
+          <span>TOTAL POT</span>
+          <strong>
+            {result.pot.toLocaleString('ja-JP')} CHIP
+          </strong>
+        </div>
+      </header>
+
+      <div className="poker-result-panel">
+        <h2>🏆 SHOWDOWN RESULT</h2>
+
+        <p className="poker-result-board-label">
+          COMMUNITY CARDS
+        </p>
+
+        <div className="poker-community-cards">
+          {result.board.map((card, index) => (
+            <div className="poker-card-slot" key={index}>
+              <PlayingCard card={card} />
+            </div>
+          ))}
+        </div>
+
+        <h3>WINNERS</h3>
+
+        {result.winners.map(winner => (
+          <div
+            className="poker-winner"
+            key={winner.userId}
+          >
+            <strong>{winner.username}</strong>
+
+            <span>{winner.role}</span>
+
+            {winner.bestFive.length > 0 && (
+              <div className="poker-winning-cards">
+                {winner.bestFive.map((card, index) => (
+                  <PlayingCard
+                    key={`${card}-${index}`}
+                    card={card}
+                  />
+                ))}
+              </div>
+            )}
+
+            <strong className="poker-winning-payout">
+              +{winner.payout.toLocaleString('ja-JP')} CHIP
+            </strong>
+          </div>
+        ))}
+
+        <h3>SIDE POT DETAILS</h3>
+
+        {result.sidePots.map((pot, index) => (
+          <div
+            className="poker-side-pot"
+            key={`${pot.name}-${index}`}
+          >
+            <span>{pot.name}</span>
+
+            <strong>
+              {pot.amount.toLocaleString('ja-JP')} CHIP
+            </strong>
+
+            <span>
+              勝者：{pot.winners.join('・')}
+            </span>
+          </div>
+        ))}
+
+        {errorMessage && (
+          <p className="poker-action-error">
+            {errorMessage}
+          </p>
+        )}
+
+        {me?.seatNo === 0 ? (
+          <button
+            className="poker-next-hand-button"
+            onClick={() => void startNextHand()}
+            disabled={busy}
+          >
+            {busy ? 'PROCESSING...' : '♠ NEXT HAND'}
+          </button>
+        ) : (
+          <p className="poker-waiting-turn">
+            テーブル作成者が次のハンドを開始するまでお待ちください。
+          </p>
+        )}
+
+        <button
+          className="poker-refresh-button"
+          onClick={() => void loadState()}
+          disabled={busy}
+        >
+          ↻ 更新
+        </button>
+
+      </div>
+
+    </section>
+  )
+}
+
+// まだ次のハンドが開始されていない場合
+if (table.status === 'waiting') {
+  return (
+    <section className="poker-game">
+      <p className="poker-waiting-turn">
+        次のハンドを待っています...
+      </p>
+    </section>
+  )
+}
+
+    // 役の計算結果を確認
+    if (!odds) {
+    return (
+        <section className="poker-game">
+        <p className="poker-game-error">
+            役の計算に失敗しました。
+            カード情報を再読み込みしてください。
+        </p>
+
+        <button onClick={() => void loadState()}>
+            再読み込み
+        </button>
+        </section>
+    )
+    }
+
+    const isExactOdds = odds.exact
+
+    const suitNames: Record<string, string> = {
+    S: '♠ スペード',
+    H: '♥ ハート',
+    D: '♦ ダイヤ',
+    C: '♣ クラブ',
+    }
+
+    function displayPercent(value: number, hits: number) {
+    if (hits === 0 && value === 0) {
+        return isExactOdds ? '0%' : '<0.01%（推定）'
+    }
+
+    const percentage = value * 100
+
+    if (percentage > 0 && percentage < 0.005) {
+        return '<0.01%'
+    }
+
+    return `約${percentage.toFixed(2)}%`
+    }
+
+  const isMyTurn =
+    !!me &&
+    table.turnSeat === me.seatNo &&
+    me.status === 'active' &&
+    table.phase !== 'showdown'
+
+  const toCall = me
+    ? Math.max(0, table.currentBet - me.streetBet)
+    : 0
+
+  const amount = Number(amountText)
+
+  const minActionAmount =
+    table.currentBet === 0
+      ? table.minRaise
+      : toCall + table.minRaise
+
+  const validAmount =
+    Number.isSafeInteger(amount) &&
+    amount > 0 &&
+    amount <= (me?.stack ?? 0)
+
+  const canBet =
+    isMyTurn &&
+    !me?.hasActed &&
+    table.currentBet === 0 &&
+    validAmount &&
+    amount >= table.minRaise
+
+  const canRaise =
+    isMyTurn &&
+    !me?.hasActed &&
+    table.currentBet > 0 &&
+    validAmount &&
+    amount >= minActionAmount
+
+  const isShowdown = table.phase === 'showdown'
+
+  function seatLabels(seatNo: number) {
+    const labels: string[] = []
+
+    if (table.dealerSeat === seatNo) {
+      labels.push('D')
+    }
+
+    if (table.smallBlindSeat === seatNo) {
+      labels.push('SB')
+    }
+
+    if (table.bigBlindSeat === seatNo) {
+      labels.push('BB')
+    }
+
+    return labels.join(' / ')
+  }
+
+  return (
+    <section className="poker-game">
+
+      <header className="poker-game-header">
+        <div>
+          <span>HAND</span>
+          <strong>#{table.handNumber}</strong>
+        </div>
+
+        <div>
+          <span>PHASE</span>
+          <strong>
+            {PHASE_LABELS[table.phase] ?? table.phase}
+          </strong>
+        </div>
+      </header>
+
+      <div className="poker-felt">
+
+        <div className="poker-pot">
+          <span>POT</span>
+          <strong>
+            {table.pot.toLocaleString('ja-JP')} CHIP
+          </strong>
+        </div>
+
+        <div className="poker-community">
+          <p>COMMUNITY CARDS</p>
+
+          <div className="poker-community-cards">
+            {Array.from({ length: 5 }).map((_, index) => {
+              const card = table.communityCards[index]
+
+              return (
+                <div
+                  className="poker-card-slot"
+                  key={index}
+                >
+                  {card ? (
+                    <PlayingCard card={card} />
+                  ) : (
+                    <div className="poker-empty-card" />
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </div>
+
+        <div className="poker-table-status">
+          {isShowdown
+            ? 'SHOWDOWN'
+            : isMyTurn
+              ? 'YOUR TURN'
+              : table.turnSeat === null
+                ? 'WAITING'
+                : `SEAT ${table.turnSeat + 1} TURN`}
+        </div>
+
+      </div>
+
+      <section className="poker-odds-panel">
+
+       <h3>♠ HAND ANALYSIS</h3>
+
+        <div className="poker-odds-current">
+            <span>現在の役</span>
+            <strong>{odds.currentRole}</strong>
+        </div>
+
+        <div className="poker-odds-item">
+            <span>理論上の最大役</span>
+            <strong>
+            {odds.maxRole}
+            （
+            {displayPercent(
+                odds.maxRoleProbability,
+                odds.maxRoleHits
+            )}
+            ）
+            </strong>
+        </div>
+
+        {odds.bestUpgradeRole && (
+            <div className="poker-odds-item">
+            <span>最も起こりやすい上位役</span>
+            <strong>
+                {odds.bestUpgradeRole}
+                （
+                {(
+                odds.bestUpgradeProbability * 100
+                ).toFixed(2)}
+                %）
+            </strong>
+            </div>
+        )}
+
+        {odds.flushDraw && (
+            <div className="poker-odds-item">
+            <span>フラッシュドロー</span>
+            <strong>
+                {suitNames[odds.flushDraw.suit]}フラッシュ
+                （
+                {(odds.flushDraw.probability * 100).toFixed(2)}
+                %）
+            </strong>
+            </div>
+        )}
+
+        <p className="poker-odds-note">
+            {odds.exact
+            ? `残りカードの全${odds.sampleCount.toLocaleString()}通りを計算`
+            : `${odds.sampleCount.toLocaleString()}回のシミュレーションによる推定`}
+        </p>
+
+        <p className="poker-odds-note">
+            ※役の5枚には自分の手札を最低1枚含めます。
+        </p>
+
+        </section>
+        
+
+      <div className="poker-players">
+        <h3>PLAYERS</h3>
+
+        <div className="poker-player-grid">
+          {players.map(player => {
+            const isTurn =
+              table.turnSeat === player.seatNo &&
+              !isShowdown
+
+            return (
+              <article
+                key={player.seatNo}
+                className={[
+                  'poker-player-card',
+                  player.isMe ? 'my-seat' : '',
+                  isTurn ? 'active-turn' : '',
+                  player.status === 'folded' ? 'folded-seat' : '',
+                ].join(' ')}
+              >
+
+                <div className="poker-seat-heading">
+                  <span>SEAT {player.seatNo + 1}</span>
+
+                  {seatLabels(player.seatNo) && (
+                    <strong>
+                      {seatLabels(player.seatNo)}
+                    </strong>
+                  )}
+                </div>
+
+                <h4>
+                  {player.username}
+                  {player.isMe ? '（あなた）' : ''}
+                </h4>
+
+                <div className="poker-stack">
+                  {player.stack.toLocaleString('ja-JP')} CHIP
+                </div>
+
+                <div className="poker-street-bet">
+                  BET：{player.streetBet.toLocaleString('ja-JP')}
+                </div>
+
+                <div className="poker-player-status">
+                  {player.status === 'folded'
+                    ? 'FOLDED'
+                    : player.status === 'all_in'
+                      ? 'ALL-IN'
+                      : isTurn
+                        ? 'TURN'
+                        : player.status.toUpperCase()}
+                </div>
+
+                <div className="poker-opponent-cards">
+                  {player.isMe ? (
+                    myHoleCards.map((card, index) => (
+                      <PlayingCard
+                        card={card}
+                        key={`${card}-${index}`}
+                      />
+                    ))
+                  ) : (
+                    <>
+                      <CardBack />
+                      <CardBack />
+                    </>
+                  )}
+                </div>
+
+              </article>
+            )
+          })}
+        </div>
+      </div>
+
+      <div className="poker-action-panel">
+
+        <h3>YOUR ACTION</h3>
+
+        {errorMessage && (
+          <div className="poker-action-error">
+            {errorMessage}
+          </div>
+        )}
+
+        {message && (
+          <div className="poker-action-message">
+            {message}
+          </div>
+        )}
+
+        {!me ? (
+          <p>参加者情報を取得できません。</p>
+        ) : isShowdown ? (
+          <div className="poker-showdown-notice">
+            <strong>SHOWDOWN</strong>
+            <p>
+              ベットアクションは終了しました。
+              勝敗判定・チップ精算機能は次の実装段階です。
+            </p>
+          </div>
+        ) : me.status !== 'active' ? (
+          <p>現在の状態では操作できません。</p>
+        ) : !isMyTurn ? (
+          <p className="poker-waiting-turn">
+            他のプレイヤーの操作を待っています...
+          </p>
+        ) : (
+          <>
+            <div className="poker-turn-info">
+              {toCall > 0 ? (
+                <>
+                  コールに必要な額：
+                  <strong>
+                    {toCall.toLocaleString('ja-JP')} CHIP
+                  </strong>
+                </>
+              ) : (
+                <strong>CHECK可能です</strong>
+              )}
+
+              <span>
+                あなたの残りチップ：
+                {me.stack.toLocaleString('ja-JP')} CHIP
+              </span>
+            </div>
+
+            <label className="poker-amount-label">
+              投入する追加CHIP数
+              <input
+                type="number"
+                min="1"
+                max={me.stack}
+                step="1"
+                value={amountText}
+                onChange={event => setAmountText(event.target.value)}
+                disabled={busy || me.stack <= 0}
+              />
+            </label>
+
+            <p className="poker-minimum">
+              {table.currentBet === 0
+                ? `最低BET：${table.minRaise} CHIP`
+                : `最低RAISE投入額：${minActionAmount} CHIP（コール分を含む）`}
+            </p>
+
+            <div className="poker-action-buttons">
+
+              <button
+                className="fold-button"
+                onClick={() => void sendAction('fold')}
+                disabled={busy}
+              >
+                FOLD
+              </button>
+
+              {toCall === 0 ? (
+                <button
+                  className="check-button"
+                  onClick={() => void sendAction('check')}
+                  disabled={busy}
+                >
+                  CHECK
+                </button>
+              ) : (
+                <button
+                  className="call-button"
+                  onClick={() => void sendAction('call')}
+                  disabled={busy || me.stack === 0}
+                >
+                  CALL {Math.min(toCall, me.stack)}
+                </button>
+              )}
+
+              {table.currentBet === 0 ? (
+                <button
+                  className="bet-button"
+                  onClick={() => void sendAction('bet', amount)}
+                  disabled={busy || !canBet}
+                >
+                  BET
+                </button>
+              ) : (
+                <button
+                  className="raise-button"
+                  onClick={() => void sendAction('raise', amount)}
+                  disabled={busy || !canRaise}
+                >
+                  RAISE
+                </button>
+              )}
+
+              <button
+                className="all-in-button"
+                onClick={() => void sendAction('all_in')}
+                disabled={busy || me.stack <= 0}
+              >
+                ALL-IN
+              </button>
+
+            </div>
+          </>
+        )}
+
+        {busy && (
+          <p className="poker-processing">
+            処理中...
+          </p>
+        )}
+
+        <button
+          className="poker-refresh-button"
+          onClick={() => void loadState()}
+          disabled={busy}
+        >
+          ↻ ゲーム状態を更新
+        </button>
+
+      </div>
+
+      <footer className="poker-game-footer">
+        仮想チップ専用ゲーム
+      </footer>
+
+    </section>
+  )
+}

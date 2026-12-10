@@ -1172,6 +1172,1487 @@ async function spinSlots(
 }
 
 
+// =====================================
+// ポーカー共通エラー処理
+// =====================================
+
+function pokerRpcError(message: string) {
+  console.error('poker rpc failed:', message)
+
+  if (message.includes('INSUFFICIENT_CHIPS')) {
+    return json({ error: '参加チップが不足しています' }, 400)
+  }
+
+  if (message.includes('ALREADY_SEATED')) {
+    return json({ error: 'すでに別のテーブルに参加しています' }, 409)
+  }
+
+  if (message.includes('TABLE_NOT_FOUND')) {
+    return json({ error: 'テーブルが見つかりません' }, 404)
+  }
+
+  if (message.includes('TABLE_NOT_WAITING')) {
+    return json({ error: 'このテーブルは参加受付を終了しています' }, 409)
+  }
+
+  if (message.includes('TABLE_FULL')) {
+    return json({ error: 'このテーブルは満席です' }, 409)
+  }
+
+  if (message.includes('NO_AVAILABLE_SEAT')) {
+    return json({ error: '空席がありません' }, 409)
+  }
+
+  if (message.includes('GAME_ALREADY_STARTED')) {
+    return json({ error: '対戦開始後は退出できません' }, 409)
+  }
+
+  if (message.includes('PLAYER_NOT_FOUND')) {
+    return json({ error: '参加情報が見つかりません' }, 404)
+  }
+
+  if (message.includes('WALLET_NOT_FOUND')) {
+    return json({ error: 'チップ口座が見つかりません' }, 404)
+  }
+
+  return json({ error: 'ポーカーの処理に失敗しました' }, 500)
+}
+
+
+// =====================================
+// ポーカーロビー取得
+// =====================================
+
+async function getPokerLobby(
+  request: Request,
+  env: Env
+) {
+  const auth = await authenticateBlackjackRequest(request, env)
+
+  if (!auth) {
+    return json({ error: 'ログインが必要です' }, 401)
+  }
+
+  const { data: tables, error: tableError } =
+    await auth.admin
+      .from('casino_poker_tables')
+      .select(`
+        id,
+        table_name,
+        status,
+        max_players,
+        buy_in,
+        small_blind,
+        big_blind,
+        phase,
+        hand_number,
+        pot,
+        created_at
+      `)
+      .in('status', ['waiting', 'playing'])
+      .order('created_at', { ascending: false })
+      .limit(30)
+
+  if (tableError) {
+    console.error('poker lobby error:', tableError.message)
+    return json({ error: 'ロビーを取得できませんでした' }, 500)
+  }
+
+  const tableIds = (tables ?? []).map(table => table.id)
+
+  if (tableIds.length === 0) {
+    return json({
+      success: true,
+      tables: [],
+    })
+  }
+
+  // 公開してよいプレイヤー情報だけ取得
+  const { data: players, error: playerError } =
+    await auth.admin
+      .from('casino_poker_players')
+      .select(`
+        table_id,
+        user_id,
+        seat_no,
+        stack,
+        status
+      `)
+      .in('table_id', tableIds)
+      .order('seat_no', { ascending: true })
+
+  if (playerError) {
+    console.error('poker players error:', playerError.message)
+    return json({ error: '参加者情報を取得できませんでした' }, 500)
+  }
+
+  const playerList = players ?? []
+  const userIds = [...new Set(playerList.map(player => player.user_id))]
+
+  // ユーザー名を取得
+  const { data: profiles, error: profileError } =
+    await auth.admin
+      .from('profiles')
+      .select('id, username')
+      .in('id', userIds)
+
+  if (profileError) {
+    console.error('poker profiles error:', profileError.message)
+    return json({ error: 'ユーザー情報を取得できませんでした' }, 500)
+  }
+
+  const usernameMap = new Map(
+    (profiles ?? []).map(profile => [
+      profile.id,
+      profile.username,
+    ])
+  )
+
+  const result = (tables ?? []).map(table => {
+    const tablePlayers = playerList.filter(
+      player => player.table_id === table.id
+    )
+
+    return {
+      id: table.id,
+      tableName: table.table_name,
+      status: table.status,
+      phase: table.phase,
+      maxPlayers: Number(table.max_players),
+      playerCount: tablePlayers.length,
+      buyIn: Number(table.buy_in),
+      smallBlind: Number(table.small_blind),
+      bigBlind: Number(table.big_blind),
+      handNumber: Number(table.hand_number),
+      pot: Number(table.pot),
+      createdAt: table.created_at,
+
+      players: tablePlayers.map(player => ({
+        username: usernameMap.get(player.user_id) ?? 'プレイヤー',
+        seatNo: Number(player.seat_no),
+        stack: Number(player.stack),
+        status: player.status,
+        isMe: player.user_id === auth.user.id,
+      })),
+    }
+  })
+
+  return json({
+    success: true,
+    tables: result,
+  })
+}
+
+
+// =====================================
+// ポーカーテーブル作成
+// =====================================
+
+async function createPokerTable(
+  request: Request,
+  env: Env
+) {
+  const auth = await authenticateBlackjackRequest(request, env)
+
+  if (!auth) {
+    return json({ error: 'ログインが必要です' }, 401)
+  }
+
+  const { data, error } = await auth.admin.rpc(
+    'casino_poker_create_table',
+    {
+      p_user_id: auth.user.id,
+    }
+  )
+
+  if (error || !data) {
+    return pokerRpcError(error?.message ?? 'CREATE_FAILED')
+  }
+
+  const result = data as {
+    table_id: string
+    seat_no: number
+    stack: number
+    balance: number
+    buy_in: number
+  }
+
+  return json({
+    success: true,
+    tableId: result.table_id,
+    seatNo: Number(result.seat_no),
+    stack: Number(result.stack),
+    balance: Number(result.balance),
+    buyIn: Number(result.buy_in),
+  })
+}
+
+
+// =====================================
+// ポーカーテーブル参加
+// =====================================
+
+async function joinPokerTable(
+  request: Request,
+  env: Env
+) {
+  const auth = await authenticateBlackjackRequest(request, env)
+
+  if (!auth) {
+    return json({ error: 'ログインが必要です' }, 401)
+  }
+
+  const body = await readBody(request)
+
+  if (
+    !body ||
+    typeof body.tableId !== 'string' ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.tableId)
+  ) {
+    return json({ error: 'テーブルIDが不正です' }, 400)
+  }
+
+  const { data, error } = await auth.admin.rpc(
+    'casino_poker_join_table',
+    {
+      p_user_id: auth.user.id,
+      p_table_id: body.tableId,
+    }
+  )
+
+  if (error || !data) {
+    return pokerRpcError(error?.message ?? 'JOIN_FAILED')
+  }
+
+  const result = data as {
+    table_id: string
+    seat_no: number
+    stack: number
+    balance: number
+    duplicate?: boolean
+  }
+
+  return json({
+    success: true,
+    tableId: result.table_id,
+    seatNo: Number(result.seat_no),
+    stack: Number(result.stack),
+    balance: Number(result.balance),
+    duplicate: Boolean(result.duplicate),
+  })
+}
+
+
+// =====================================
+// ポーカーテーブル退出
+// =====================================
+
+async function leavePokerTable(
+  request: Request,
+  env: Env
+) {
+  const auth = await authenticateBlackjackRequest(request, env)
+
+  if (!auth) {
+    return json({ error: 'ログインが必要です' }, 401)
+  }
+
+  const body = await readBody(request)
+
+  if (
+    !body ||
+    typeof body.tableId !== 'string' ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.tableId)
+  ) {
+    return json({ error: 'テーブルIDが不正です' }, 400)
+  }
+
+  const { data, error } = await auth.admin.rpc(
+    'casino_poker_leave_table',
+    {
+      p_user_id: auth.user.id,
+      p_table_id: body.tableId,
+    }
+  )
+
+  if (error || !data) {
+    return pokerRpcError(error?.message ?? 'LEAVE_FAILED')
+  }
+
+  const result = data as {
+    refunded: number
+    balance: number
+    remaining_players: number
+  }
+
+  return json({
+    success: true,
+    refunded: Number(result.refunded),
+    balance: Number(result.balance),
+    remainingPlayers: Number(result.remaining_players),
+  })
+}
+
+// =====================================
+// ポーカーのカード
+// =====================================
+
+const POKER_RANKS = [
+  '2', '3', '4', '5', '6', '7',
+  '8', '9', 'T', 'J', 'Q', 'K', 'A',
+] as const
+
+const POKER_SUITS = [
+  'S', 'H', 'D', 'C',
+] as const
+
+function createPokerDeck(): string[] {
+  const deck: string[] = []
+
+  for (const suit of POKER_SUITS) {
+    for (const rank of POKER_RANKS) {
+      deck.push(`${rank}${suit}`)
+    }
+  }
+
+  // Fisher-Yatesシャッフル
+  for (let i = deck.length - 1; i > 0; i--) {
+    const j = secureRandomInt(i + 1)
+
+    ;[deck[i], deck[j]] = [deck[j], deck[i]]
+  }
+
+  return deck
+}
+
+// =====================================
+// ポーカーゲーム開始
+// =====================================
+
+async function startPokerHand(
+  request: Request,
+  env: Env
+) {
+  const auth = await authenticateBlackjackRequest(request, env)
+
+  if (!auth) {
+    return json({ error: 'ログインが必要です' }, 401)
+  }
+
+  const body = await readBody(request)
+
+  if (
+    !body ||
+    typeof body.tableId !== 'string' ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.tableId)
+  ) {
+    return json({ error: 'テーブルIDが不正です' }, 400)
+  }
+
+  const tableId = body.tableId
+
+  try {
+    // テーブル確認
+    const { data: table, error: tableError } =
+      await auth.admin
+        .from('casino_poker_tables')
+        .select('id, status, phase, max_players')
+        .eq('id', tableId)
+        .maybeSingle()
+
+    if (tableError) {
+      throw new Error('TABLE_LOOKUP_FAILED')
+    }
+
+    if (!table) {
+      return json({ error: 'テーブルが見つかりません' }, 404)
+    }
+
+    if (table.status !== 'waiting' || table.phase !== 'waiting') {
+      return json({ error: 'このテーブルは開始できません' }, 409)
+    }
+
+    // 参加者取得
+    const { data: players, error: playersError } =
+      await auth.admin
+        .from('casino_poker_players')
+        .select('user_id, seat_no, stack, status')
+        .eq('table_id', tableId)
+        .order('seat_no', { ascending: true })
+
+    if (playersError) {
+      throw new Error('PLAYER_LOOKUP_FAILED')
+    }
+
+    const playerList = players ?? []
+
+    // 2〜6人を確認
+    if (playerList.length < 2) {
+      return json({
+        error: 'ゲーム開始には2人以上必要です',
+      }, 400)
+    }
+
+    if (
+      playerList.length > 6 ||
+      playerList.length > Number(table.max_players)
+    ) {
+      return json({ error: '参加人数が不正です' }, 400)
+    }
+
+    // 作成者（座席1）が開始する
+    const host = playerList.find(
+      player => Number(player.seat_no) === 0
+    )
+
+    if (!host || host.user_id !== auth.user.id) {
+      return json({
+        error: 'テーブル作成者のみゲームを開始できます',
+      }, 403)
+    }
+
+    if (
+      playerList.some(
+        player =>
+          player.status !== 'waiting' ||
+          Number(player.stack) <= 0
+      )
+    ) {
+      return json({
+        error: '参加者のチップ状態を確認してください',
+      }, 409)
+    }
+
+    // 52枚を暗号学的乱数でシャッフル
+    const deck = createPokerDeck()
+
+    // 各プレイヤーに2枚ずつ配布
+    const deals = playerList.map(player => ({
+      user_id: player.user_id,
+      hole_cards: [
+        deck.pop()!,
+        deck.pop()!,
+      ],
+    }))
+
+    // 2枚ずつ配った残りの山札
+    const remainingDeck = deck
+
+    // Supabaseでゲーム開始・ブラインド徴収
+    const { data, error } = await auth.admin.rpc(
+      'casino_poker_start_hand',
+      {
+        p_user_id: auth.user.id,
+        p_table_id: tableId,
+        p_deck: remainingDeck,
+        p_deals: deals,
+      }
+    )
+
+    if (error || !data) {
+      const message = error?.message ?? ''
+
+      if (message.includes('NOT_ENOUGH_PLAYERS')) {
+        return json({ error: '参加人数が不足しています' }, 400)
+      }
+
+      if (
+        message.includes('GAME_ALREADY_STARTED')
+      ) {
+        return json({ error: 'すでにゲームが開始されています' }, 409)
+      }
+
+      console.error('poker start failed:', {
+        code: error?.code,
+        message,
+      })
+
+      return json({
+        error: 'ゲーム開始に失敗しました',
+      }, 500)
+    }
+
+    return json({
+      success: true,
+      tableId,
+      handNumber: Number(data.hand_number),
+      phase: data.phase,
+      dealerSeat: Number(data.dealer_seat),
+      smallBlindSeat: Number(data.small_blind_seat),
+      bigBlindSeat: Number(data.big_blind_seat),
+      turnSeat:
+        data.turn_seat == null
+          ? null
+          : Number(data.turn_seat),
+      pot: Number(data.pot),
+      currentBet: Number(data.current_bet),
+    })
+
+  } catch (error) {
+    console.error('poker start error:', error)
+
+    return json({
+      error: 'ゲーム開始処理に失敗しました',
+    }, 500)
+  }
+}
+
+// =====================================
+// ポーカーの役判定・比較
+// =====================================
+
+type PokerShowdownPlayer = {
+  user_id: string
+  seat_no: number
+  stack: number
+  hand_contribution: number
+  status: string
+  hole_cards: string[]
+}
+
+type PokerHandValue = {
+  category: number
+  kickers: number[]
+  name: string
+  bestFive: string[]
+}
+
+
+function pokerRankValue(card: string): number {
+  const index = POKER_RANKS.indexOf(
+    card[0] as typeof POKER_RANKS[number]
+  )
+
+  if (index < 0 || !POKER_SUITS.includes(
+    card[1] as typeof POKER_SUITS[number]
+  )) {
+    throw new Error('INVALID_POKER_CARD')
+  }
+
+  return index + 2
+}
+
+// 5枚のカードの役を判定
+function evaluatePokerFiveForShowdown(
+  cards: string[]
+): PokerHandValue {
+  if (cards.length !== 5 || new Set(cards).size !== 5) {
+    throw new Error('INVALID_POKER_HAND')
+  }
+
+  const values = cards
+    .map(pokerRankValue)
+    .sort((a, b) => b - a)
+
+  const counts = new Map<number, number>()
+
+  for (const value of values) {
+    counts.set(value, (counts.get(value) ?? 0) + 1)
+  }
+
+  const groups = [...counts.entries()].sort(
+    (a, b) => b[1] - a[1] || b[0] - a[0]
+  )
+
+  const flush = cards.every(
+    card => card[1] === cards[0][1]
+  )
+
+  const unique = [...new Set(values)]
+
+  let straightHigh = 0
+
+  if (unique.length === 5) {
+    if (unique[0] - unique[4] === 4) {
+      straightHigh = unique[0]
+    } else if (unique.join(',') === '14,5,4,3,2') {
+      straightHigh = 5
+    }
+  }
+
+  // ストレートフラッシュ・ロイヤルフラッシュ
+  if (flush && straightHigh > 0) {
+    return {
+      category: 8,
+      kickers: [straightHigh],
+      name: straightHigh === 14
+        ? 'ロイヤルフラッシュ'
+        : 'ストレートフラッシュ',
+      bestFive: [...cards],
+    }
+  }
+
+  // フォーカード
+  if (groups[0][1] === 4) {
+    return {
+      category: 7,
+      kickers: [groups[0][0], groups[1][0]],
+      name: 'フォーカード',
+      bestFive: [...cards],
+    }
+  }
+
+  // フルハウス
+  if (groups[0][1] === 3 && groups[1][1] === 2) {
+    return {
+      category: 6,
+      kickers: [groups[0][0], groups[1][0]],
+      name: 'フルハウス',
+      bestFive: [...cards],
+    }
+  }
+
+  // フラッシュ
+  if (flush) {
+    return {
+      category: 5,
+      kickers: values,
+      name: 'フラッシュ',
+      bestFive: [...cards],
+    }
+  }
+
+  // ストレート
+  if (straightHigh > 0) {
+    return {
+      category: 4,
+      kickers: [straightHigh],
+      name: 'ストレート',
+      bestFive: [...cards],
+    }
+  }
+
+  // スリーカード
+  if (groups[0][1] === 3) {
+    return {
+      category: 3,
+      kickers: [
+        groups[0][0],
+        ...groups.slice(1).map(group => group[0]).sort(
+          (a, b) => b - a
+        ),
+      ],
+      name: 'スリーカード',
+      bestFive: [...cards],
+    }
+  }
+
+  const pairs = groups
+    .filter(group => group[1] === 2)
+    .map(group => group[0])
+    .sort((a, b) => b - a)
+
+  const singles = groups
+    .filter(group => group[1] === 1)
+    .map(group => group[0])
+    .sort((a, b) => b - a)
+
+  // ツーペア
+  if (pairs.length === 2) {
+    return {
+      category: 2,
+      kickers: [...pairs, ...singles],
+      name: 'ツーペア',
+      bestFive: [...cards],
+    }
+  }
+
+  // ワンペア
+  if (pairs.length === 1) {
+    return {
+      category: 1,
+      kickers: [...pairs, ...singles],
+      name: 'ワンペア',
+      bestFive: [...cards],
+    }
+  }
+
+  // ハイカード
+  return {
+    category: 0,
+    kickers: values,
+    name: 'ハイカード',
+    bestFive: [...cards],
+  }
+}
+
+// 2つの役を比較
+// 正の値ならAが強い、負の値ならBが強い、0なら同点
+function comparePokerHandValues(
+  a: PokerHandValue,
+  b: PokerHandValue
+): number {
+  if (a.category !== b.category) {
+    return a.category - b.category
+  }
+
+  for (
+    let i = 0;
+    i < Math.max(a.kickers.length, b.kickers.length);
+    i++
+  ) {
+    const difference =
+      (a.kickers[i] ?? 0) - (b.kickers[i] ?? 0)
+
+    if (difference !== 0) return difference
+  }
+
+  return 0
+}
+
+// 7枚から最強の5枚を選ぶ
+function evaluatePokerBestHand(
+  holeCards: string[],
+  board: string[]
+): PokerHandValue {
+  const allCards = [...holeCards, ...board]
+
+  if (
+    holeCards.length !== 2 ||
+    board.length !== 5 ||
+    allCards.length !== 7 ||
+    new Set(allCards).size !== 7
+  ) {
+    throw new Error('INVALID_SHOWDOWN_CARDS')
+  }
+
+  let best: PokerHandValue | null = null
+
+  function search(
+    start: number,
+    selected: string[]
+  ) {
+    if (selected.length === 5) {
+      const evaluated =
+        evaluatePokerFiveForShowdown(selected)
+
+      if (
+        best === null ||
+        comparePokerHandValues(evaluated, best) > 0
+      ) {
+        best = evaluated
+      }
+
+      return
+    }
+
+    for (
+      let i = start;
+      i <= allCards.length - (5 - selected.length);
+      i++
+    ) {
+      selected.push(allCards[i])
+      search(i + 1, selected)
+      selected.pop()
+    }
+  }
+
+  search(0, [])
+
+  if (!best) {
+    throw new Error('HAND_EVALUATION_FAILED')
+  }
+
+  return best
+}
+
+
+// =====================================
+// メインポット・サイドポット計算
+// =====================================
+
+function buildPokerSettlement(
+  table: {
+    hand_number: number
+    pot: number
+    community_cards: string[]
+    dealer_seat: number | null
+    max_players: number
+  },
+  players: PokerShowdownPlayer[],
+  usernameMap: Map<string, string>
+) {
+  const totalPot = Number(table.pot)
+
+  const contributionTotal = players.reduce(
+    (sum, player) =>
+      sum + Number(player.hand_contribution),
+    0
+  )
+
+  if (contributionTotal !== totalPot) {
+    throw new Error('POT_AMOUNT_MISMATCH')
+  }
+
+  const livePlayers = players.filter(
+    player => player.status !== 'folded'
+  )
+
+  if (livePlayers.length === 0) {
+    throw new Error('NO_WINNER')
+  }
+
+  const awards = new Map<string, number>(
+    players.map(player => [player.user_id, 0])
+  )
+
+  const sidePots: Array<{
+    name: string
+    amount: number
+    winners: string[]
+  }> = []
+
+  const evaluations = new Map<string, PokerHandValue>()
+
+  // 最後の1人だけが残った場合
+  if (livePlayers.length === 1) {
+    awards.set(livePlayers[0].user_id, totalPot)
+
+    sidePots.push({
+      name: 'メインポット',
+      amount: totalPot,
+      winners: [
+        usernameMap.get(livePlayers[0].user_id) ?? 'プレイヤー',
+      ],
+    })
+  } else {
+    const board = table.community_cards
+
+    if (!Array.isArray(board) || board.length !== 5) {
+      throw new Error('INCOMPLETE_SHOWDOWN_BOARD')
+    }
+
+    // 生存プレイヤーの役を評価
+    for (const player of livePlayers) {
+      evaluations.set(
+        player.user_id,
+        evaluatePokerBestHand(
+          player.hole_cards,
+          board
+        )
+      )
+    }
+
+    // チップ投入額の境界を作る
+    const levels = [
+      ...new Set(
+        players
+          .map(player => Number(player.hand_contribution))
+          .filter(amount => amount > 0)
+      ),
+    ].sort((a, b) => a - b)
+
+    let previousLevel = 0
+
+    for (const level of levels) {
+      const contributors = players.filter(
+        player =>
+          Number(player.hand_contribution) >= level
+      )
+
+      const layerAmount =
+        (level - previousLevel) * contributors.length
+
+      previousLevel = level
+
+      if (layerAmount <= 0) continue
+
+      let eligible = contributors.filter(
+        player => player.status !== 'folded'
+      )
+
+      // 上位の投入者が全員フォールドした場合、
+      // 生存プレイヤー間でその層の勝者を判定
+      if (eligible.length === 0) {
+        eligible = livePlayers
+      }
+
+      let best: PokerHandValue | null = null
+
+      for (const player of eligible) {
+        const value = evaluations.get(player.user_id)
+
+        if (!value) {
+          throw new Error('HAND_EVALUATION_FAILED')
+        }
+
+        if (
+          best === null ||
+          comparePokerHandValues(value, best) > 0
+        ) {
+          best = value
+        }
+      }
+
+      if (!best) {
+        throw new Error('NO_WINNER')
+      }
+
+      const winners = eligible.filter(player => {
+        const value = evaluations.get(player.user_id)
+        return value !== undefined &&
+          comparePokerHandValues(value, best!) === 0
+      })
+
+      // 同点者をディーラーの左隣から順に並べる
+      const dealerSeat = Number(table.dealer_seat ?? -1)
+      const seatCount = Number(table.max_players)
+
+      winners.sort((a, b) => {
+        const distanceA = dealerSeat < 0
+          ? Number(a.seat_no)
+          : (
+              Number(a.seat_no) - dealerSeat + seatCount
+            ) % seatCount || seatCount
+
+        const distanceB = dealerSeat < 0
+          ? Number(b.seat_no)
+          : (
+              Number(b.seat_no) - dealerSeat + seatCount
+            ) % seatCount || seatCount
+
+        return distanceA - distanceB
+      })
+
+      const share = Math.floor(
+        layerAmount / winners.length
+      )
+
+      const remainder = layerAmount % winners.length
+
+      winners.forEach((winner, index) => {
+        awards.set(
+          winner.user_id,
+          (awards.get(winner.user_id) ?? 0) +
+            share +
+            (index < remainder ? 1 : 0)
+        )
+      })
+
+      sidePots.push({
+        name: sidePots.length === 0
+          ? 'メインポット'
+          : `サイドポット${sidePots.length}`,
+        amount: layerAmount,
+        winners: winners.map(
+          player =>
+            usernameMap.get(player.user_id) ?? 'プレイヤー'
+        ),
+      })
+    }
+  }
+
+  // 払い戻し合計を検証
+  const paidTotal = [...awards.values()].reduce(
+    (sum, amount) => sum + amount,
+    0
+  )
+
+  if (paidTotal !== totalPot) {
+    throw new Error('PAYOUT_AMOUNT_MISMATCH')
+  }
+
+  const winnerDetails = players
+    .filter(player => (awards.get(player.user_id) ?? 0) > 0)
+    .map(player => {
+      const hand = evaluations.get(player.user_id)
+
+      return {
+        userId: player.user_id,
+        username:
+          usernameMap.get(player.user_id) ?? 'プレイヤー',
+        role: hand?.name ?? '全員フォールド',
+        bestFive: hand?.bestFive ?? [],
+        payout: awards.get(player.user_id) ?? 0,
+      }
+    })
+
+  const lastResult = {
+    handNumber: Number(table.hand_number),
+    pot: totalPot,
+    board: table.community_cards,
+    winners: winnerDetails,
+    sidePots,
+  }
+
+  // DB関数には全プレイヤーの配当を渡す
+  const awardPayload = players.map(player => ({
+    user_id: player.user_id,
+    amount: awards.get(player.user_id) ?? 0,
+  }))
+
+  return {
+    awards: awardPayload,
+    lastResult,
+  }
+}
+
+// =====================================
+// ポーカー対戦情報取得
+// =====================================
+
+// =====================================
+// ポーカー対戦情報取得・自動精算
+// =====================================
+
+async function getPokerTable(
+  request: Request,
+  env: Env
+) {
+  const auth = await authenticateBlackjackRequest(request, env)
+
+  if (!auth) {
+    return json({ error: 'ログインが必要です' }, 401)
+  }
+
+  const url = new URL(request.url)
+  const tableId = url.searchParams.get('tableId')
+
+  if (
+    !tableId ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(tableId)
+  ) {
+    return json({ error: 'テーブルIDが不正です' }, 400)
+  }
+
+  try {
+    // テーブル取得
+    const { data: initialTable, error: tableError } =
+      await auth.admin
+        .from('casino_poker_tables')
+        .select(`
+          id,
+          table_name,
+          status,
+          phase,
+          max_players,
+          buy_in,
+          small_blind,
+          big_blind,
+          hand_number,
+          dealer_seat,
+          small_blind_seat,
+          big_blind_seat,
+          turn_seat,
+          pot,
+          current_bet,
+          min_raise,
+          community_cards,
+          version,
+          last_result
+        `)
+        .eq('id', tableId)
+        .maybeSingle()
+
+    if (tableError) {
+      console.error('poker table lookup failed:', tableError.message)
+      return json({ error: 'テーブル取得に失敗しました' }, 500)
+    }
+
+    if (!initialTable) {
+      return json({ error: 'テーブルが見つかりません' }, 404)
+    }
+
+    let currentTable = initialTable
+
+    // プレイヤー情報取得
+    const loadPlayers = async () => {
+      return await auth.admin
+        .from('casino_poker_players')
+        .select(`
+          user_id,
+          seat_no,
+          stack,
+          street_bet,
+          hand_contribution,
+          status,
+          has_acted,
+          hole_cards
+        `)
+        .eq('table_id', tableId)
+        .order('seat_no', { ascending: true })
+    }
+
+    const initialPlayers = await loadPlayers()
+
+    if (initialPlayers.error || !initialPlayers.data) {
+      return json({ error: '参加者取得に失敗しました' }, 500)
+    }
+
+    let currentPlayers = initialPlayers.data
+
+    // テーブル参加者本人か確認
+    if (!currentPlayers.some(
+      player => player.user_id === auth.user.id
+    )) {
+      return json({
+        error: 'このテーブルの参加者ではありません',
+      }, 403)
+    }
+
+    // ユーザー名取得
+    const loadProfiles = async (userIds: string[]) => {
+      return await auth.admin
+        .from('profiles')
+        .select('id, username')
+        .in('id', userIds)
+    }
+
+    let profilesResult = await loadProfiles(
+      currentPlayers.map(player => player.user_id)
+    )
+
+    if (profilesResult.error) {
+      return json({ error: 'ユーザー情報を取得できませんでした' }, 500)
+    }
+
+    let usernameMap = new Map(
+      (profilesResult.data ?? []).map(profile => [
+        profile.id,
+        profile.username,
+      ])
+    )
+
+    // =====================================
+    // Showdownならサーバー側で自動精算
+    // =====================================
+
+    if (
+      currentTable.status === 'playing' &&
+      currentTable.phase === 'showdown'
+    ) {
+      const settlement = buildPokerSettlement(
+        {
+          hand_number: Number(currentTable.hand_number),
+          pot: Number(currentTable.pot),
+          community_cards:
+            currentTable.community_cards as string[],
+          dealer_seat: currentTable.dealer_seat,
+          max_players: Number(currentTable.max_players),
+        },
+        currentPlayers as PokerShowdownPlayer[],
+        usernameMap
+      )
+
+      const { error: settleError } =
+        await auth.admin.rpc(
+          'casino_poker_settle_hand',
+          {
+            p_user_id: auth.user.id,
+            p_table_id: tableId,
+            p_expected_version: Number(currentTable.version),
+            p_awards: settlement.awards,
+            p_last_result: settlement.lastResult,
+          }
+        )
+
+      // 複数ユーザーの同時取得で、別のリクエストが
+      // 先に精算した場合は最新状態を再取得する
+      if (
+        settleError &&
+        !settleError.message.includes('STALE_STATE')
+      ) {
+        console.error('poker settlement failed:', {
+          code: settleError.code,
+          message: settleError.message,
+        })
+
+        return json({
+          error: 'ポーカーの勝敗精算に失敗しました',
+        }, 500)
+      }
+
+      // 精算後のテーブル情報を再取得
+      const refreshedTable =
+        await auth.admin
+          .from('casino_poker_tables')
+          .select(`
+            id,
+            table_name,
+            status,
+            phase,
+            max_players,
+            buy_in,
+            small_blind,
+            big_blind,
+            hand_number,
+            dealer_seat,
+            small_blind_seat,
+            big_blind_seat,
+            turn_seat,
+            pot,
+            current_bet,
+            min_raise,
+            community_cards,
+            version,
+            last_result
+          `)
+          .eq('id', tableId)
+          .single()
+
+      if (refreshedTable.error || !refreshedTable.data) {
+        return json({ error: '精算結果を取得できませんでした' }, 500)
+      }
+
+      currentTable = refreshedTable.data
+
+      const refreshedPlayers = await loadPlayers()
+
+      if (refreshedPlayers.error || !refreshedPlayers.data) {
+        return json({ error: '参加者情報を更新できませんでした' }, 500)
+      }
+
+      currentPlayers = refreshedPlayers.data
+
+      profilesResult = await loadProfiles(
+        currentPlayers.map(player => player.user_id)
+      )
+
+      if (profilesResult.error) {
+        return json({ error: 'ユーザー情報を取得できませんでした' }, 500)
+      }
+
+      usernameMap = new Map(
+        (profilesResult.data ?? []).map(profile => [
+          profile.id,
+          profile.username,
+        ])
+      )
+    }
+
+    // 精算後も参加者本人か再確認
+    const myPlayer = currentPlayers.find(
+      player => player.user_id === auth.user.id
+    )
+
+    if (!myPlayer) {
+      return json({
+        error: '参加者情報が見つかりません',
+      }, 403)
+    }
+
+    // 自分の手札だけ返す
+    // 精算後はhole_cardsが空になる
+    const myHoleCards = (
+      myPlayer.hole_cards ?? []
+    ) as string[]
+
+    return json({
+      success: true,
+
+      table: {
+        id: currentTable.id,
+        tableName: currentTable.table_name,
+        status: currentTable.status,
+        phase: currentTable.phase,
+        maxPlayers: Number(currentTable.max_players),
+        buyIn: Number(currentTable.buy_in),
+        smallBlind: Number(currentTable.small_blind),
+        bigBlind: Number(currentTable.big_blind),
+        handNumber: Number(currentTable.hand_number),
+        dealerSeat: currentTable.dealer_seat,
+        smallBlindSeat: currentTable.small_blind_seat,
+        bigBlindSeat: currentTable.big_blind_seat,
+        turnSeat: currentTable.turn_seat,
+        pot: Number(currentTable.pot),
+        currentBet: Number(currentTable.current_bet),
+        minRaise: Number(currentTable.min_raise),
+        communityCards:
+          (currentTable.community_cards ?? []) as string[],
+        version: Number(currentTable.version),
+        lastResult: currentTable.last_result ?? null,
+      },
+
+      myHoleCards,
+
+      // 相手のhole_cardsは絶対に返さない
+      players: currentPlayers.map(player => ({
+        username:
+          usernameMap.get(player.user_id) ?? 'プレイヤー',
+        seatNo: Number(player.seat_no),
+        stack: Number(player.stack),
+        streetBet: Number(player.street_bet),
+        handContribution: Number(player.hand_contribution),
+        status: player.status,
+        hasActed: player.has_acted,
+        isMe: player.user_id === auth.user.id,
+      })),
+    })
+
+  } catch (error) {
+    console.error('getPokerTable failed:', error)
+
+    return json({
+      error: error instanceof Error
+        ? error.message === 'POT_AMOUNT_MISMATCH'
+          ? 'ポットと参加者の投入額が一致しません'
+          : '対戦情報の取得・精算に失敗しました'
+        : '対戦情報の取得に失敗しました',
+    }, 500)
+  }
+}
+
+// =====================================
+// ポーカーのアクション処理
+// =====================================
+
+async function actPoker(
+  request: Request,
+  env: Env
+) {
+  const auth = await authenticateBlackjackRequest(request, env)
+
+  if (!auth) {
+    return json({ error: 'ログインが必要です' }, 401)
+  }
+
+  const body = await readBody(request)
+
+  if (!body) {
+    return json({ error: '入力内容が不正です' }, 400)
+  }
+
+  const tableId = body.tableId
+  const action = body.action
+  const amount = body.amount ?? 0
+  const expectedVersion = body.expectedVersion
+
+  // テーブルID確認
+  if (
+    typeof tableId !== 'string' ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(tableId)
+  ) {
+    return json({ error: 'テーブルIDが不正です' }, 400)
+  }
+
+  // アクション確認
+  const allowedActions = [
+    'fold',
+    'check',
+    'call',
+    'bet',
+    'raise',
+    'all_in',
+  ]
+
+  if (
+    typeof action !== 'string' ||
+    !allowedActions.includes(action)
+  ) {
+    return json({ error: 'アクションが不正です' }, 400)
+  }
+
+  // 金額確認
+  if (
+    typeof amount !== 'number' ||
+    !Number.isSafeInteger(amount) ||
+    amount < 0
+  ) {
+    return json({ error: 'ベット金額が不正です' }, 400)
+  }
+
+  if (
+    (action === 'bet' || action === 'raise') &&
+    amount <= 0
+  ) {
+    return json({ error: 'ベット金額を指定してください' }, 400)
+  }
+
+  // ゲーム状態のバージョン確認
+  if (
+    typeof expectedVersion !== 'number' ||
+    !Number.isSafeInteger(expectedVersion) ||
+    expectedVersion < 0
+  ) {
+    return json({ error: 'ゲーム情報が不正です' }, 400)
+  }
+
+  try {
+    const { data, error } = await auth.admin.rpc(
+      'casino_poker_act',
+      {
+        p_user_id: auth.user.id,
+        p_table_id: tableId,
+        p_action: action,
+        p_amount: amount,
+        p_expected_version: expectedVersion,
+      }
+    )
+
+    if (error || !data) {
+      const message = error?.message ?? ''
+
+      const errorMap: Record<string, string> = {
+        TABLE_NOT_FOUND: 'テーブルが見つかりません',
+        GAME_NOT_ACTIVE: 'ゲームは進行していません',
+        STALE_STATE: 'ゲーム情報が更新されています。画面を更新してください',
+        PLAYER_NOT_FOUND: 'プレイヤー情報が見つかりません',
+        PLAYER_NOT_ACTIVE: '現在この操作はできません',
+        NOT_YOUR_TURN: 'あなたのターンではありません',
+        CANNOT_CHECK: 'チェックできません。コールまたはフォールドしてください',
+        NOTHING_TO_CALL: 'コールする必要はありません',
+        BET_NOT_ALLOWED: '現在ベットできません',
+        RAISE_NOT_ALLOWED: '現在レイズできません',
+        RAISE_NOT_REOPENED: '現在レイズはできません',
+        BET_TOO_SMALL: '最低ベット額に達していません',
+        RAISE_TOO_SMALL: '最低レイズ額に達していません',
+        INVALID_BET_AMOUNT: 'ベット金額が不正です',
+        INVALID_ACTION: 'アクションが不正です',
+        INVALID_INPUT: '入力内容が不正です',
+        INVALID_GAME_PHASE: 'ゲーム進行状態が不正です',
+      }
+
+      const matchedError = Object.entries(errorMap).find(
+        ([key]) => message.includes(key)
+      )
+
+      if (matchedError) {
+        const status = [
+          'STALE_STATE',
+          'NOT_YOUR_TURN',
+          'GAME_NOT_ACTIVE',
+        ].some(key => message.includes(key)) ? 409 : 400
+
+        return json({
+          error: matchedError[1],
+        }, status)
+      }
+
+      console.error('poker action failed:', {
+        code: error?.code,
+        message,
+      })
+
+      return json({
+        error: 'アクション処理に失敗しました',
+      }, 500)
+    }
+
+    return json({
+      success: true,
+      action: data.action,
+      amount: Number(data.amount),
+      phase: data.phase,
+      pot: Number(data.pot),
+      currentBet: Number(data.current_bet),
+      minRaise: Number(data.min_raise),
+      turnSeat:
+        data.turn_seat == null
+          ? null
+          : Number(data.turn_seat),
+      communityCards: data.community_cards,
+      version: Number(data.version),
+    })
+
+  } catch (error) {
+    console.error('poker action error:', error)
+
+    return json({
+      error: 'アクション処理に失敗しました',
+    }, 500)
+  }
+}
+
 export default {
   async fetch(request: Request, env: Env) {
     const url = new URL(request.url)
@@ -1225,10 +2706,12 @@ export default {
         return await spinSlots(request, env)
       }
 
-      if (request.method !== 'POST') {
-        if (url.pathname.startsWith('/api/')) {
-          return json({ error: 'Method not allowed' }, 405)
-        }
+
+      if (
+        request.method === 'GET' &&
+        url.pathname === '/api/casino/poker/lobby'
+      ) {
+        return await getPokerLobby(request, env)
       }
 
       if (
@@ -1257,6 +2740,62 @@ export default {
         url.pathname === '/api/admin/login'
       ) {
         return await loginAdmin(request, env)
+      }
+
+      // ポーカーロビー
+      if (
+        request.method === 'GET' &&
+        url.pathname === '/api/casino/poker/lobby'
+      ) {
+        return await getPokerLobby(request, env)
+      }
+
+      // テーブル作成
+      if (
+        request.method === 'POST' &&
+        url.pathname === '/api/casino/poker/create'
+      ) {
+        return await createPokerTable(request, env)
+      }
+
+      // テーブル参加
+      if (
+        request.method === 'POST' &&
+        url.pathname === '/api/casino/poker/join'
+      ) {
+        return await joinPokerTable(request, env)
+      }
+
+      // テーブル退出
+      if (
+        request.method === 'POST' &&
+        url.pathname === '/api/casino/poker/leave'
+      ) {
+        return await leavePokerTable(request, env)
+      }
+
+      // ポーカーゲーム開始
+      if (
+        request.method === 'POST' &&
+        url.pathname === '/api/casino/poker/start'
+      ) {
+        return await startPokerHand(request, env)
+      }
+
+      // ポーカー対戦情報
+      if (
+        request.method === 'GET' &&
+        url.pathname === '/api/casino/poker/table'
+      ) {
+        return await getPokerTable(request, env)
+      }
+
+      // ポーカーアクション
+      if (
+        request.method === 'POST' &&
+        url.pathname === '/api/casino/poker/action'
+      ) {
+        return await actPoker(request, env)
       }
 
       if (url.pathname.startsWith('/api/')) {

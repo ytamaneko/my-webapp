@@ -1,0 +1,569 @@
+.poker-game {
+  width: 100%;
+  margin: 18px auto;
+  color: #f5f5f5;
+}
+
+.poker-game-header {
+  display: flex;
+  justify-content: space-around;
+  gap: 12px;
+  padding: 14px;
+  margin-bottom: 16px;
+  border-radius: 10px;
+  background: rgba(20, 30, 25, 0.95);
+}
+
+.poker-game-header div {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+.poker-game-header span {
+  color: #aaa;
+  font-size: 0.7rem;
+  letter-spacing: 2px;
+}
+
+.poker-game-header strong {
+  color: #f2d17b;
+}
+
+.poker-felt {
+  padding: 28px 12px;
+  border: 7px solid #704d25;
+  border-radius: 48% / 18%;
+  background: radial-gradient(ellipse, #26754e, #10412f 75%);
+  box-shadow:
+    inset 0 0 30px rgba(0, 0, 0, 0.35),
+    0 8px 20px rgba(0, 0, 0, 0.35);
+  text-align: center;
+}
+
+.poker-pot {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.poker-pot span {
+  color: #d6d6d6;
+  font-size: 0.8rem;
+  letter-spacing: 2px;
+}
+
+.poker-pot strong {
+  color: #ffe59d;
+  font-size: 1.5rem;
+}
+
+.poker-community {
+  margin: 24px 0;
+}
+
+.poker-community > p {
+  margin-bottom: 12px;
+  color: #d5e6d9;
+  font-size: 0.75rem;
+  letter-spacing: 2px;
+}
+
+.poker-community-cards {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.poker-card-slot {
+  width: 54px;
+  height: 76px;
+}
+
+.poker-playing-card,
+.poker-empty-card {
+  width: 54px;
+  height: 76px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 2px;
+  border-radius: 7px;
+  background: #fff;
+  color: #151515;
+  box-shadow: 0 3px 7px rgba(0, 0, 0, 0.35);
+  font-family: Georgia, serif;
+}
+
+.poker-playing-card strong {
+  font-size: 1.25rem;
+}
+
+.poker-playing-card span {
+  font-size: 1.3rem;
+}
+
+.poker-playing-card.red {
+  color: #d52a32;
+}
+
+.poker-empty-card {
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px dashed rgba(255, 255, 255, 0.4);
+  box-shadow: none;
+}
+
+.card-back {
+  background: repeating-linear-gradient(
+    45deg,
+    #183b6e,
+    #183b6e 5px,
+    #315f9b 5px,
+    #315f9b 10px
+  );
+  border: 2px solid #e7d6a6;
+  color: white;
+}
+
+.card-back span {
+  font-size: 1.4rem;
+}
+
+.poker-table-status {
+  color: #ffe49b;
+  font-weight: bold;
+  letter-spacing: 2px;
+}
+
+.poker-players {
+  margin-top: 22px;
+}
+
+.poker-players h3,
+.poker-action-panel h3 {
+  margin-bottom: 12px;
+  font-size: 1rem;
+  letter-spacing: 1px;
+}
+
+.poker-player-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.poker-player-card {
+  min-width: 0;
+  padding: 12px 9px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 10px;
+  background: rgba(22, 38, 31, 0.95);
+}
+
+.poker-player-card.my-seat {
+  border-color: #d9b65c;
+}
+
+.poker-player-card.active-turn {
+  box-shadow: 0 0 0 2px #e2c36d;
+}
+
+.poker-player-card.folded-seat {
+  opacity: 0.55;
+}
+
+.poker-seat-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  color: #c7c7c7;
+  font-size: 0.68rem;
+}
+
+.poker-seat-heading strong {
+  color: #f2d17b;
+}
+
+.poker-player-card h4 {
+  margin: 10px 0 6px;
+  overflow-wrap: anywhere;
+  font-size: 0.9rem;
+}
+
+.poker-stack {
+  color: #f3d78b;
+  font-size: 0.88rem;
+  font-weight: bold;
+}
+
+.poker-street-bet,
+.poker-player-status {
+  margin-top: 5px;
+  color: #c6c6c6;
+  font-size: 0.72rem;
+}
+
+.poker-opponent-cards {
+  display: flex;
+  gap: 5px;
+  margin-top: 12px;
+}
+
+.poker-opponent-cards .poker-playing-card {
+  width: 39px;
+  height: 55px;
+}
+
+.poker-opponent-cards .poker-playing-card strong {
+  font-size: 0.95rem;
+}
+
+.poker-opponent-cards .poker-playing-card span {
+  font-size: 1rem;
+}
+
+.poker-action-panel {
+  margin-top: 22px;
+  padding: 18px;
+  border: 1px solid rgba(221, 188, 104, 0.35);
+  border-radius: 12px;
+  background: rgba(18, 29, 24, 0.96);
+}
+
+.poker-turn-info {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 8px;
+  background: rgba(37, 80, 55, 0.7);
+}
+
+.poker-turn-info strong {
+  color: #ffe39b;
+}
+
+.poker-turn-info span {
+  color: #d2d2d2;
+  font-size: 0.85rem;
+}
+
+.poker-amount-label {
+  display: block;
+  margin-top: 16px;
+  font-size: 0.85rem;
+}
+
+.poker-amount-label input {
+  width: 100%;
+  margin-top: 7px;
+  padding: 12px;
+  border: 1px solid #777;
+  border-radius: 8px;
+  background: #171d19;
+  color: white;
+  font-size: 1rem;
+}
+
+.poker-minimum {
+  margin-top: 8px;
+  color: #c8c8c8;
+  font-size: 0.78rem;
+}
+
+.poker-action-buttons {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+  margin-top: 15px;
+}
+
+.poker-action-buttons button {
+  min-height: 46px;
+  padding: 10px;
+  border: none;
+  border-radius: 8px;
+  color: white;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.poker-action-buttons button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.fold-button {
+  background: #8b3838;
+}
+
+.check-button {
+  background: #376e49;
+}
+
+.call-button {
+  background: #39618c;
+}
+
+.bet-button,
+.raise-button {
+  background: #a47b2f;
+}
+
+.all-in-button {
+  background: #7a3a7f;
+}
+
+.poker-refresh-button {
+  width: 100%;
+  margin-top: 15px;
+  padding: 10px;
+  border: 1px solid #777;
+  border-radius: 8px;
+  background: #252525;
+  color: white;
+  cursor: pointer;
+}
+
+.poker-processing,
+.poker-game-loading {
+  padding: 12px;
+  text-align: center;
+}
+
+.poker-action-error,
+.poker-game-error {
+  padding: 11px;
+  margin-bottom: 12px;
+  border-radius: 7px;
+  background: rgba(140, 40, 40, 0.8);
+  color: white;
+}
+
+.poker-action-message {
+  padding: 11px;
+  margin-bottom: 12px;
+  border-radius: 7px;
+  background: rgba(36, 101, 61, 0.8);
+  color: white;
+}
+
+.poker-waiting-turn {
+  padding: 14px;
+  text-align: center;
+  color: #e5d08b;
+}
+
+.poker-showdown-notice {
+  padding: 14px;
+  border: 1px solid #b89a52;
+  border-radius: 8px;
+  background: rgba(70, 51, 20, 0.6);
+  line-height: 1.6;
+}
+
+.poker-showdown-notice strong {
+  color: #ffe39b;
+}
+
+.poker-game-footer {
+  margin-top: 20px;
+  color: #aaa;
+  text-align: center;
+  font-size: 0.75rem;
+}
+
+@media (max-width: 420px) {
+  .poker-playing-card,
+  .poker-empty-card {
+    width: 45px;
+    height: 65px;
+  }
+
+  .poker-card-slot {
+    width: 45px;
+    height: 65px;
+  }
+
+  .poker-felt {
+    padding: 22px 8px;
+  }
+
+  .poker-player-card {
+    padding: 9px 7px;
+  }
+}
+
+/* =====================================
+   HAND ANALYSIS
+===================================== */
+
+.poker-odds-panel {
+  margin-top: 20px;
+  padding: 17px;
+  border: 1px solid rgba(218, 185, 99, 0.65);
+  border-radius: 12px;
+  background: rgba(19, 34, 27, 0.96);
+}
+
+.poker-odds-panel h3 {
+  margin: 0 0 15px;
+  color: #f3d98e;
+  font-size: 1rem;
+  letter-spacing: 1.5px;
+}
+
+.poker-odds-current {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 13px;
+  margin-bottom: 10px;
+  border-radius: 8px;
+  background: rgba(44, 92, 59, 0.75);
+}
+
+.poker-odds-current span,
+.poker-odds-item span {
+  color: #d3d3d3;
+  font-size: 0.84rem;
+}
+
+.poker-odds-current strong {
+  color: #ffe49b;
+  font-size: 1.15rem;
+}
+
+.poker-odds-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 5px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.poker-odds-item strong {
+  color: #f5d783;
+  text-align: right;
+  font-size: 0.9rem;
+}
+
+.poker-odds-note {
+  margin: 10px 0 0;
+  color: #aaa;
+  font-size: 0.7rem;
+  line-height: 1.5;
+}
+
+@media (max-width: 480px) {
+  .poker-odds-item {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .poker-odds-item strong {
+    text-align: left;
+  }
+}
+/* =====================================
+   SHOWDOWN RESULT
+===================================== */
+
+.poker-result-panel {
+  margin-top: 20px;
+  padding: 20px;
+  border: 1px solid #c8a34c;
+  border-radius: 14px;
+  background: rgba(19, 34, 27, 0.97);
+}
+
+.poker-result-panel > h2 {
+  color: #ffe49b;
+  text-align: center;
+  margin-bottom: 20px;
+}
+
+.poker-result-panel > h3 {
+  margin-top: 24px;
+  color: #f3d98e;
+}
+
+.poker-result-board-label {
+  text-align: center;
+  color: #ccc;
+  font-size: 0.8rem;
+  margin-bottom: 12px;
+}
+
+.poker-winner {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 15px;
+  border: 1px solid rgba(225, 191, 101, 0.4);
+  border-radius: 10px;
+  background: rgba(43, 76, 49, 0.75);
+}
+
+.poker-winner > strong:first-child {
+  color: #ffe49b;
+  font-size: 1.15rem;
+}
+
+.poker-winner > span {
+  color: #ddd;
+}
+
+.poker-winning-cards {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.poker-winning-payout {
+  color: #a7f3b4;
+  font-size: 1.15rem;
+}
+
+.poker-side-pot {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 12px;
+  margin: 8px 0;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.poker-side-pot strong {
+  color: #ffe49b;
+}
+
+.poker-side-pot span:last-child {
+  color: #bbb;
+  font-size: 0.8rem;
+}
+
+.poker-next-hand-button {
+  width: 100%;
+  margin-top: 22px;
+  padding: 15px;
+  border: none;
+  border-radius: 9px;
+  background: #c6a04b;
+  color: #17130a;
+  font-weight: bold;
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+.poker-next-hand-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
