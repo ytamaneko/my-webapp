@@ -3206,4 +3206,42 @@ export default {
       }, 500)
     }
   },
+
+  // =====================================
+  // 土日 CHIP 自動配布
+  // =====================================
+  async scheduled(
+    controller: ScheduledController,
+    env: Env,
+    _ctx: ExecutionContext
+  ) {
+    const { admin } = createSupabaseClients(env)
+
+    const scheduledAt = new Date(
+      controller.scheduledTime
+    ).toISOString()
+
+    console.log('Weekend CHIP distribution started:', {
+      cron: controller.cron,
+      scheduledAt,
+    })
+
+    const { data, error } = await admin.rpc(
+      'casino_weekend_distribute_chips',
+      {
+        p_scheduled_at: scheduledAt,
+      }
+    )
+
+    if (error) {
+      console.error('Weekend CHIP distribution failed:', {
+        code: error.code,
+        message: error.message,
+      })
+
+      throw new Error('WEEKEND_CHIP_DISTRIBUTION_FAILED')
+    }
+
+    console.log('Weekend CHIP distribution completed:', data)
+  },
 } satisfies ExportedHandler<Env>
