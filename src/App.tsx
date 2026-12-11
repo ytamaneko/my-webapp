@@ -1,6 +1,7 @@
 import Blackjack from './pages/Blackjack'
 import PokerLobby from './pages/PokerLobby'
 import Slots from './pages/Slots'
+import AdminPage from './pages/AdminPage'
 import { useEffect, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { supabase } from './supabase'
@@ -65,7 +66,7 @@ function App() {
   const [walletLoading, setWalletLoading] = useState(false)
 
   const [activeGame, setActiveGame] = useState<
-    'home' | 'blackjack' | 'slots' | 'poker'
+    'home' | 'blackjack' | 'slots' | 'poker' | 'admin'
   >('home')
   
 
@@ -407,6 +408,10 @@ useEffect(() => {
             </p>
           )}
         </section>
+      ) : activeGame === 'admin' ? (
+        <AdminPage
+          onBack={() => setActiveGame('home')}
+        />
       ) : activeGame === 'blackjack' ? (
         <Blackjack
           onBack={() => setActiveGame('home')}
@@ -437,7 +442,14 @@ useEffect(() => {
           </p>
 
           <h2>CASINO GAMES</h2>
-
+          {isAdmin && (
+          <button
+            type="button"
+            onClick={() => setActiveGame('admin')}
+          >
+            🛠 管理者ページ
+          </button>
+          )}
           <button
             type="button"
             onClick={() => setActiveGame('blackjack')}

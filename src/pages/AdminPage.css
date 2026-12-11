@@ -1,0 +1,150 @@
+.admin-page {
+  max-width: 900px;
+  margin: 30px auto;
+  padding: 20px;
+  color: #000;
+  font-family: sans-serif;
+}
+
+.admin-page h1,
+.admin-page h2,
+.admin-page h3,
+.admin-page p,
+.admin-page small,
+.admin-page span {
+  color: #000;
+}
+
+.admin-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 25px;
+}
+
+.admin-header h1 {
+  margin: 5px 0;
+}
+
+.admin-eyebrow {
+  letter-spacing: 3px;
+  font-size: 12px;
+  font-weight: bold;
+}
+
+.admin-summary,
+.admin-grant-panel,
+.admin-users-panel {
+  background: #fff;
+  border: 1px solid #ccc;
+  border-radius: 12px;
+  padding: 20px;
+  margin: 20px 0;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+
+.admin-summary {
+  text-align: center;
+  background: #123d2d;
+  border: 2px solid #c9a64a;
+}
+
+.admin-summary p,
+.admin-summary h2 {
+  color: #fff;
+}
+
+.admin-summary h2 {
+  font-size: 30px;
+  margin: 10px 0;
+}
+
+.admin-grant-panel input,
+.admin-grant-panel select,
+.admin-users-panel input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px;
+  margin: 8px 0 15px;
+  color: #000;
+  background: #fff;
+  border: 1px solid #aaa;
+  border-radius: 7px;
+}
+
+.admin-page button {
+  color: #000;
+  background: #f1f1f1;
+  border: 1px solid #aaa;
+  border-radius: 7px;
+}
+
+.admin-page button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.admin-users-heading,
+.admin-user-card,
+.admin-user-actions,
+.admin-pagination {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.admin-user-card {
+  padding: 15px 0;
+  border-bottom: 1px solid #ddd;
+  flex-wrap: wrap;
+}
+
+.admin-user-card h3 {
+  margin: 0 0 5px;
+}
+
+.admin-user-card p {
+  margin: 5px 0;
+  font-weight: bold;
+}
+
+.admin-user-card small {
+  color: #000;
+}
+
+.admin-delete-button {
+  color: #000;
+  border-color: #b33;
+}
+
+.admin-pagination {
+  justify-content: center;
+  margin-top: 20px;
+}
+
+.admin-message {
+  padding: 12px;
+  background: #fff;
+  border: 1px solid #aaa;
+  border-radius: 8px;
+  color: #000;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 600px) {
+  .admin-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .admin-user-actions {
+    width: 100%;
+  }
+
+  .admin-user-actions button {
+    flex: 1;
+  }
+}

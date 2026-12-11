@@ -168,7 +168,7 @@ async function registerUser(
     return json({ error: 'プロフィールを登録できませんでした' }, 500)
   }
     // 新規登録ボーナス5,000 CHIPを付与
-    const {
+   const {
     data: walletCreated,
     error: walletError,
   } = await admin.rpc(
@@ -451,6 +451,332 @@ async function getCasinoWallet(
         : Number(wallet.slot_replay_bet),
     username: data.user.user_metadata?.username ?? null,
     role: data.user.app_metadata?.role ?? 'user',
+  })
+}
+
+// =====================================
+// 管理者認証
+// =====================================
+
+async function authenticateAdminRequest(
+  request: Request,
+  env: Env
+) {
+  const auth = await authenticateBlackjackRequest(request, env)
+
+  if (!auth) {
+    return {
+      auth: null,
+      response: json({ error: 'ログインが必要です' }, 401),
+    }
+  }
+
+  const email = auth.user.email ?? ''
+
+  if (
+    auth.user.app_metadata?.role !== 'admin' ||
+    !isAllowedAdmin(email, env)
+  ) {
+    return {
+      auth: null,
+      response: json({ error: '管理者権限が必要です' }, 403),
+    }
+  }
+
+  return {
+    auth,
+    response: null,
+  }
+}
+
+
+// =====================================
+// 管理者：一般ユーザー一覧
+// =====================================
+
+async function getAdminUsers(
+  request: Request,
+  env: Env
+) {
+  const { auth, response } =
+    await authenticateAdminRequest(request, env)
+
+  if (response || !auth) return response!
+
+  const url = new URL(request.url)
+  const requestedPage = Number(url.searchParams.get('page') ?? 1)
+
+  if (
+    !Number.isSafeInteger(requestedPage) ||
+    requestedPage < 1 ||
+    requestedPage > 10000
+  ) {
+    return json({ error: 'ページ番号が不正です' }, 400)
+  }
+
+  const { data: userPage, error: listError } =
+    await auth.admin.auth.admin.listUsers({
+      page: requestedPage,
+      perPage: 100,
+    })
+
+  if (listError) {
+    console.error('admin user list failed:', listError.message)
+    return json({ error: 'ユーザー一覧を取得できませんでした' }, 500)
+  }
+
+  // 一般ユーザーだけを対象にする
+  const generalUsers = userPage.users.filter(
+    user => user.app_metadata?.role === 'user'
+  )
+
+  const userIds = generalUsers.map(user => user.id)
+
+  let profiles: Array<{
+    id: string
+    username: string
+  }> = []
+
+  let wallets: Array<{
+    user_id: string
+    balance: number
+  }> = []
+
+  if (userIds.length > 0) {
+    const [profileResult, walletResult] = await Promise.all([
+      auth.admin
+        .from('profiles')
+        .select('id, username')
+        .in('id', userIds),
+
+      auth.admin
+        .from('casino_wallets')
+        .select('user_id, balance')
+        .in('user_id', userIds),
+    ])
+
+    if (profileResult.error || walletResult.error) {
+      console.error('admin user details failed:', {
+        profile: profileResult.error?.message,
+        wallet: walletResult.error?.message,
+      })
+
+      return json({
+        error: 'ユーザー詳細を取得できませんでした',
+      }, 500)
+    }
+
+    profiles = profileResult.data ?? []
+    wallets = walletResult.data ?? []
+  }
+
+  const usernameMap = new Map(
+    profiles.map(profile => [profile.id, profile.username])
+  )
+
+  const walletMap = new Map(
+    wallets.map(wallet => [
+      wallet.user_id,
+      Number(wallet.balance),
+    ])
+  )
+
+  // 全一般ユーザーの残高合計
+  const { data: totalData, error: totalError } =
+    await auth.admin.rpc(
+      'casino_admin_get_user_chip_total',
+      {
+        p_actor_user_id: auth.user.id,
+      }
+    )
+
+  if (totalError) {
+    console.error('admin chip total failed:', totalError.message)
+    return json({ error: 'CHIP総残高を取得できませんでした' }, 500)
+  }
+
+  return json({
+    success: true,
+
+    users: generalUsers.map(user => ({
+      id: user.id,
+      username: usernameMap.get(user.id) ?? 'ユーザー名なし',
+      balance: walletMap.get(user.id) ?? 0,
+      createdAt: user.created_at,
+    })),
+
+    page: requestedPage,
+    hasMore: userPage.nextPage !== null,
+    totalChipBalance: Number(totalData ?? 0),
+  })
+}
+
+
+// =====================================
+// 管理者：CHIP配布
+// =====================================
+
+async function adminGrantChips(
+  request: Request,
+  env: Env
+) {
+  const { auth, response } =
+    await authenticateAdminRequest(request, env)
+
+  if (response || !auth) return response!
+
+  const body = await readBody(request)
+
+  if (
+    !body ||
+    typeof body.userId !== 'string' ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.userId)
+  ) {
+    return json({ error: '配布先ユーザーが不正です' }, 400)
+  }
+
+  if (
+    typeof body.amount !== 'number' ||
+    !Number.isSafeInteger(body.amount) ||
+    body.amount < 1 ||
+    body.amount > 1000000000
+  ) {
+    return json({
+      error: '配布枚数は1～1,000,000,000 CHIPで指定してください',
+    }, 400)
+  }
+
+  const { data, error } = await auth.admin.rpc(
+    'casino_admin_grant_chips',
+    {
+      p_actor_user_id: auth.user.id,
+      p_target_user_id: body.userId,
+      p_amount: body.amount,
+    }
+  )
+
+  if (error) {
+    console.error('admin grant chips failed:', {
+      code: error.code,
+      message: error.message,
+    })
+
+    if (error.message.includes('TARGET_NOT_GENERAL_USER')) {
+      return json({ error: '配布先は一般ユーザーを指定してください' }, 400)
+    }
+
+    if (error.message.includes('INVALID_AMOUNT')) {
+      return json({ error: '配布枚数が不正です' }, 400)
+    }
+
+    return json({ error: 'CHIPの配布に失敗しました' }, 500)
+  }
+
+  return json({
+    success: true,
+    newBalance: Number(data),
+    message: `${body.amount.toLocaleString('ja-JP')} CHIPを配布しました`,
+  })
+}
+
+
+// =====================================
+// 管理者：一般ユーザー登録解除
+// =====================================
+
+async function adminDeleteUser(
+  request: Request,
+  env: Env
+) {
+  const { auth, response } =
+    await authenticateAdminRequest(request, env)
+
+  if (response || !auth) return response!
+
+  const body = await readBody(request)
+
+  if (
+    !body ||
+    typeof body.userId !== 'string' ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.userId)
+  ) {
+    return json({ error: 'ユーザーIDが不正です' }, 400)
+  }
+
+  const targetId = body.userId
+
+  if (targetId === auth.user.id) {
+    return json({ error: '自分自身は登録解除できません' }, 400)
+  }
+
+  const { data: targetResult, error: targetError } =
+    await auth.admin.auth.admin.getUserById(targetId)
+
+  if (targetError || !targetResult.user) {
+    return json({ error: 'ユーザーが見つかりません' }, 404)
+  }
+
+  if (targetResult.user.app_metadata?.role !== 'user') {
+    return json({
+      error: '一般ユーザー以外は登録解除できません',
+    }, 403)
+  }
+
+  // ポーカー参加中のユーザーは先にテーブルを退出する
+  const { data: pokerSeats, error: pokerError } =
+    await auth.admin
+      .from('casino_poker_players')
+      .select('table_id')
+      .eq('user_id', targetId)
+      .limit(1)
+
+  if (pokerError) {
+    return json({ error: 'ポーカー参加状況を確認できません' }, 500)
+  }
+
+  if (pokerSeats && pokerSeats.length > 0) {
+    return json({
+      error: 'ポーカーテーブルから退出してから登録解除してください',
+    }, 409)
+  }
+
+  // 進行中のブラックジャックがある場合も停止
+  const { data: blackjackGames, error: blackjackError } =
+    await auth.admin
+      .from('casino_blackjack_games')
+      .select('id')
+      .eq('user_id', targetId)
+      .eq('status', 'active')
+      .limit(1)
+
+  if (blackjackError) {
+    return json({ error: 'ゲーム状況を確認できません' }, 500)
+  }
+
+  if (blackjackGames && blackjackGames.length > 0) {
+    return json({
+      error: '進行中のブラックジャックを終了してから登録解除してください',
+    }, 409)
+  }
+
+  // Supabase Authから一般ユーザーを削除
+  const { error: deleteError } =
+    await auth.admin.auth.admin.deleteUser(targetId)
+
+  if (deleteError) {
+    console.error('admin delete user failed:', {
+      code: deleteError.code,
+      message: deleteError.message,
+    })
+
+    return json({
+      error: '登録解除に失敗しました。関連データやStorageの所有物を確認してください。',
+    }, 409)
+  }
+
+  return json({
+    success: true,
+    message: '一般ユーザーの登録を解除しました',
   })
 }
 
@@ -2770,6 +3096,34 @@ export default {
         url.pathname === '/api/admin/login'
       ) {
         return await loginAdmin(request, env)
+      }
+
+      // =====================================
+      // 管理者API
+      // =====================================
+
+      // 一般ユーザー一覧
+      if (
+        request.method === 'GET' &&
+        url.pathname === '/api/admin/users'
+      ) {
+        return await getAdminUsers(request, env)
+      }
+
+      // CHIP配布
+      if (
+        request.method === 'POST' &&
+        url.pathname === '/api/admin/chips/grant'
+      ) {
+        return await adminGrantChips(request, env)
+      }
+
+      // 一般ユーザー登録解除
+      if (
+        request.method === 'POST' &&
+        url.pathname === '/api/admin/users/delete'
+      ) {
+        return await adminDeleteUser(request, env)
       }
 
       // ポーカーロビー
