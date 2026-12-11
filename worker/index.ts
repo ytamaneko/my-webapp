@@ -167,6 +167,36 @@ async function registerUser(
 
     return json({ error: 'プロフィールを登録できませんでした' }, 500)
   }
+    // 新規登録ボーナス5,000 CHIPを付与
+    const {
+    data: walletCreated,
+    error: walletError,
+  } = await admin.rpc(
+    'casino_register_user_wallet',
+    {
+      p_user_id: created.user.id,
+    }
+  )
+
+  if (walletError || walletCreated !== true) {
+    console.error('signup wallet creation failed:', {
+      code: walletError?.code,
+      message: walletError?.message,
+      walletCreated,
+    })
+
+    // 登録失敗時はプロフィールとAuthユーザーを取り消す
+    await admin
+      .from('profiles')
+      .delete()
+      .eq('id', created.user.id)
+
+    await admin.auth.admin.deleteUser(created.user.id)
+
+    return json({
+      error: '新規登録ボーナスの付与に失敗しました。再度登録してください。',
+    }, 500)
+  }
 
   return json({
     success: true,
