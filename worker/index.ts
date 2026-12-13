@@ -289,7 +289,31 @@ if (!profile?.auth_email) {
     })
 
   if (error || !data.session) {
-    return json({ error: 'ユーザー名またはパスワードが違います' }, 401)
+    return json({
+      error: 'ユーザー名またはパスワードが違います',
+    }, 401)
+  }
+
+  // =====================================
+  // 平日初回ログインボーナス10,000 CHIP
+  // 土日はSQL関数側で配布対象外と判定
+  // =====================================
+
+  const {
+    data: loginBonus,
+    error: bonusError,
+  } = await admin.rpc(
+    'casino_weekday_login_bonus',
+    {
+      p_user_id: profile.id,
+    }
+  )
+
+  if (bonusError) {
+    console.error('weekday login bonus failed:', {
+      code: bonusError.code,
+      message: bonusError.message,
+    })
   }
 
   return json({
@@ -300,7 +324,12 @@ if (!profile?.auth_email) {
       username,
       role: 'user',
     },
+    loginBonus: bonusError ? null : loginBonus,
   })
+
+
+
+
 }
 
 async function registerAdmin(
