@@ -278,3 +278,20 @@
   opacity: 0.5;
   cursor: not-allowed;
 }
+/* PCでは画面幅を広く使う */
+.poker-page {
+  width: 100%;
+  max-width: 1440px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+/* 自分のテーブルを広く表示 */
+.poker-my-table {
+  width: 100%;
+}
+
+.poker-my-table > .poker-table-card {
+  width: 100%;
+  box-sizing: border-box;
+}

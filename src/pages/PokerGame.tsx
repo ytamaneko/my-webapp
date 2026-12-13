@@ -3,7 +3,10 @@ import {
   useEffect,
   useMemo,
   useState,
+  useRef,
 } from 'react'
+
+import { playCasinoSound } from '../casinoSound'
 
 import { analyzePokerOdds } from './pokerOdds'
 import { supabase } from '../supabase'
@@ -169,6 +172,58 @@ export default function PokerGame({ tableId }: Props) {
   const [amountText, setAmountText] = useState('20')
   const [message, setMessage] = useState('')
   const [errorMessage, setErrorMessage] = useState('')
+  const previousMyTurnRef = useRef<boolean | null>(null)
+  const previousResultHandRef = useRef<number | null>(null)
+
+  // 自分の番になったときの効果音
+  useEffect(() => {
+    if (!snapshot) return
+
+    const me = snapshot.players.find(player => player.isMe)
+
+    const isMyTurn =
+      !!me &&
+      snapshot.table.status === 'playing' &&
+      snapshot.table.turnSeat === me.seatNo &&
+      me.status === 'active' &&
+      snapshot.table.phase !== 'showdown'
+
+    if (isMyTurn && previousMyTurnRef.current !== true) {
+      playCasinoSound('yourTurn')
+    }
+
+    previousMyTurnRef.current = isMyTurn
+  }, [snapshot])
+
+  // 自分がチップを獲得したときの効果音
+  useEffect(() => {
+    if (!snapshot) return
+
+    const result = snapshot.table.lastResult
+
+    if (!result) return
+
+    // 同じハンドで何度も鳴らさない
+    if (previousResultHandRef.current === result.handNumber) {
+      return
+    }
+
+    previousResultHandRef.current = result.handNumber
+
+    const me = snapshot.players.find(player => player.isMe)
+
+    if (!me) return
+
+    const iWon = result.winners.some(
+      winner =>
+        winner.username === me.username &&
+        winner.payout > 0
+    )
+
+    if (iWon) {
+      playCasinoSound('chipWin')
+    }
+  }, [snapshot])
 
   // ハンドの役と確率を計算
     const odds = useMemo(() => {

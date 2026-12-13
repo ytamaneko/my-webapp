@@ -1,5 +1,9 @@
 import PokerGame from './PokerGame'
 import { useCallback, useEffect, useState } from 'react'
+import {
+  playCasinoSound,
+  unlockCasinoAudio,
+} from '../casinoSound'
 import { supabase } from '../supabase'
 import './PokerLobby.css'
 
@@ -149,6 +153,7 @@ export default function PokerLobby({
     setErrorMessage('')
 
     try {
+      unlockCasinoAudio()
       const result = await pokerApi<{
         tableId: string
         balance: number
@@ -159,6 +164,7 @@ export default function PokerLobby({
       setBalance(Number(result.balance))
       onBalanceChange(Number(result.balance))
 
+      playCasinoSound('pokerJoin')
       setMessage('テーブルを作成しました')
 
       await loadLobby()
@@ -188,6 +194,7 @@ export default function PokerLobby({
     setErrorMessage('')
 
     try {
+      unlockCasinoAudio()
       const result = await pokerApi<{
         balance: number
       }>('/api/casino/poker/join', {
@@ -198,6 +205,7 @@ export default function PokerLobby({
       setBalance(Number(result.balance))
       onBalanceChange(Number(result.balance))
 
+      playCasinoSound('pokerJoin')
       setMessage('テーブルに参加しました')
 
       await loadLobby()
@@ -266,6 +274,7 @@ export default function PokerLobby({
     )
 
     if (!confirmed) return
+    unlockCasinoAudio()
 
     setBusy(true)
     setMessage('')
@@ -286,6 +295,7 @@ export default function PokerLobby({
       onBalanceChange(Number(result.balance))
 
       setMyTable(null)
+      playCasinoSound('pokerLeave')
       setMessage(
         `${Number(result.refunded).toLocaleString('ja-JP')} CHIPを返却しました`
       )

@@ -567,3 +567,48 @@
   opacity: 0.5;
   cursor: not-allowed;
 }
+/* ゲーム画面を広く使う */
+.poker-game {
+  width: 100%;
+  max-width: none;
+  box-sizing: border-box;
+}
+
+/* PC：3列表示 */
+.poker-player-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.poker-player-card {
+  min-width: 0;
+  text-align: center;
+}
+
+.poker-opponent-cards {
+  justify-content: center;
+}
+
+/* 中間サイズの画面：2列表示 */
+@media (min-width: 641px) and (max-width: 1024px) {
+  .poker-player-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* スマートフォン：1列の縦並び */
+@media (max-width: 640px) {
+  .poker-player-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .poker-player-card {
+    width: 100%;
+  }
+
+  .poker-felt {
+    border-radius: 24px;
+  }
+}

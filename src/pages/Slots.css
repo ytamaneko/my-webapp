@@ -347,3 +347,76 @@
 .slots-reel .slots-symbol {
   font-size: clamp(2.5rem, 8vw, 4rem);
 }
+
+/* PCではスロット機とBET操作を横並びにする */
+.slots-page {
+  width: 100%;
+  max-width: 1320px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(320px, 0.85fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.slots-header,
+.slots-balance,
+.slots-free-spin,
+.slots-paytable,
+.slots-footer {
+  grid-column: 1 / -1;
+}
+
+.slots-balance {
+  width: 100%;
+  max-width: 520px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.slots-machine {
+  grid-column: 1;
+}
+
+.slots-bet-panel {
+  grid-column: 2;
+  margin-top: 0;
+  align-self: stretch;
+}
+
+.slots-paytable {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 18px;
+}
+
+.slots-paytable h2 {
+  grid-column: 1 / -1;
+}
+
+/* スマートフォンでは縦並び */
+@media (max-width: 768px) {
+  .slots-page {
+    max-width: 100%;
+    padding: 12px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .slots-header,
+  .slots-balance,
+  .slots-free-spin,
+  .slots-machine,
+  .slots-bet-panel,
+  .slots-paytable,
+  .slots-footer {
+    grid-column: 1;
+  }
+
+  .slots-paytable {
+    grid-template-columns: 1fr;
+  }
+
+  .slots-paytable h2 {
+    grid-column: 1;
+  }
+}

@@ -1,3 +1,4 @@
+import { playCasinoSound } from '../casinoSound'
 import { useEffect, useState } from 'react'
 import { supabase } from '../supabase'
 import './Slots.css'
@@ -177,6 +178,7 @@ export default function Slots({
     }
 
     setSpinning(true)
+    playCasinoSound('slotStart')
     setMessage('')
     setLastSpin(null)
 
@@ -210,6 +212,11 @@ export default function Slots({
       setSymbols(result.symbols)
 
       const newBalance = Number(result.balance)
+
+      if (Number(result.netResult) > 0) {
+        playCasinoSound('chipWin')
+      }
+
       setBalance(newBalance)
       onBalanceChange(newBalance)
 

@@ -1,7 +1,11 @@
-
+import {
+  playCasinoSound,
+  unlockCasinoAudio,
+} from '../casinoSound'
 import { useEffect, useState } from 'react'
 import { supabase } from '../supabase'
 import './Blackjack.css'
+
 
 type Card = {
   rank: string
@@ -182,6 +186,7 @@ export default function Blackjack({
 
   // ゲーム開始
   async function startGame() {
+    unlockCasinoAudio()
     setBusy(true)
     setMessage('')
 
@@ -226,6 +231,7 @@ export default function Blackjack({
   async function performAction(
     action: 'hit' | 'stand' | 'double'
   ) {
+    const previousBalance = balance
     if (!game) return
 
     setBusy(true)
@@ -242,6 +248,33 @@ export default function Blackjack({
       )
 
       updateBalance(result.balance)
+
+      playCasinoSound('betConfirm')
+
+      if (
+        typeof result.balance === 'number' &&
+        balance !== null &&
+        result.balance > balance
+      ) {
+        playCasinoSound('chipWin')
+      }
+      if (
+        result.status === 'settled' &&
+        typeof result.balance === 'number' &&
+        previousBalance !== null &&
+        result.balance > previousBalance
+      ) {
+        playCasinoSound('chipWin')
+      }
+      playCasinoSound('betConfirm')
+
+      if (
+        typeof result.balance === 'number' &&
+        previousBalance !== null &&
+        result.balance > previousBalance
+      ) {
+        playCasinoSound('chipWin')
+      }
 
       setGame({
         gameId: result.gameId!,

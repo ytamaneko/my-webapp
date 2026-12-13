@@ -7,6 +7,10 @@ import { useEffect, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { supabase } from './supabase'
 import './App.css'
+import {
+  getCasinoSoundEnabled,
+  setCasinoSoundEnabled,
+} from './casinoSound'
 
 type AccountType = 'user' | 'admin'
 
@@ -56,6 +60,15 @@ function App() {
   const [message, setMessage] = useState('')
 
   const [menuOpen, setMenuOpen] = useState(false)
+  const [soundEnabled, setSoundEnabled] = useState(
+    () => getCasinoSoundEnabled()
+  )
+
+  function toggleCasinoSound() {
+    const next = !soundEnabled
+    setSoundEnabled(next)
+    setCasinoSoundEnabled(next)
+  }
 
   const [showPasswordChange, setShowPasswordChange] = useState(false)
   const [currentPassword, setCurrentPassword] = useState('')
@@ -298,6 +311,14 @@ useEffect(() => {
         )}
       </div>
       <h1>MY CASINO</h1>
+        <button
+        type="button"
+        className="casino-sound-toggle"
+        aria-pressed={soundEnabled}
+        onClick={toggleCasinoSound}
+      >
+        {soundEnabled ? '🔊 効果音 ON' : '🔇 効果音 OFF'}
+      </button>
 
       {user && (
         <section className="casino-wallet">
