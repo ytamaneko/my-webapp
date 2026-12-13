@@ -1,0 +1,142 @@
+.admin-history-page {
+  max-width: 900px;
+  margin: 30px auto;
+  padding: 20px;
+  color: #000;
+  font-family: sans-serif;
+}
+
+.admin-history-page h1,
+.admin-history-page h2,
+.admin-history-page h3,
+.admin-history-page p,
+.admin-history-page span,
+.admin-history-page time {
+  color: #000;
+}
+
+.admin-history-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 25px;
+}
+
+.admin-history-header h1 {
+  font-size: 24px;
+  overflow-wrap: anywhere;
+}
+
+.admin-history-eyebrow {
+  letter-spacing: 3px;
+  font-size: 12px;
+  font-weight: bold;
+}
+
+.admin-history-summary,
+.admin-history-list {
+  background: #fff;
+  border: 1px solid #ccc;
+  border-radius: 12px;
+  padding: 20px;
+  margin: 20px 0;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+
+.admin-history-summary {
+  text-align: center;
+  background: #123d2d;
+  border: 2px solid #c9a64a;
+}
+
+.admin-history-summary p,
+.admin-history-summary h2 {
+  color: #fff;
+}
+
+.admin-history-summary h2 {
+  font-size: 32px;
+  margin: 10px 0;
+}
+
+.admin-history-page button {
+  color: #000;
+  background: #f1f1f1;
+  border: 1px solid #aaa;
+  border-radius: 7px;
+  padding: 10px 16px;
+  cursor: pointer;
+}
+
+.admin-history-page button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.admin-history-list-header,
+.admin-history-card-top,
+.admin-history-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.admin-history-card {
+  padding: 16px 0;
+  border-bottom: 1px solid #ddd;
+}
+
+.admin-history-card-top {
+  flex-wrap: wrap;
+}
+
+.admin-history-card p {
+  margin: 8px 0;
+}
+
+.admin-history-card time {
+  display: block;
+  margin-top: 10px;
+  font-size: 13px;
+  color: #000;
+}
+
+.admin-history-positive {
+  font-weight: bold;
+}
+
+.admin-history-negative {
+  font-weight: bold;
+}
+
+.admin-history-pagination {
+  justify-content: center;
+  margin-top: 20px;
+}
+
+.admin-history-message {
+  background: #fff;
+  border: 1px solid #aaa;
+  border-radius: 8px;
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 600px) {
+  .admin-history-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .admin-history-header h1 {
+    font-size: 20px;
+  }
+
+  .admin-history-card-top {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}

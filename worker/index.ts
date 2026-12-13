@@ -97,7 +97,10 @@ async function registerUser(
   env: Env
 ) {
   const body = await readBody(request)
-  if (!body) return json({ error: '入力内容が不正です' }, 400)
+
+  if (!body) {
+    return json({ error: '入力内容が不正です' }, 400)
+  }
 
   const username = normalizeUsername(body.username)
   const password = body.password
@@ -119,18 +122,22 @@ async function registerUser(
       .maybeSingle()
 
   if (lookupError) {
-    return json({ error: 'ユーザー情報を確認できませんでした' }, 500)
+    return json({
+      error: 'ユーザー情報を確認できませんでした',
+    }, 500)
   }
 
   if (existing) {
-    return json({ error: 'このユーザー名は使用されています' }, 409)
+    return json({
+      error: 'このユーザー名は使用されています',
+    }, 409)
   }
 
-  // 推測できない内部メールアドレスを生成
+  // 内部メールアドレス生成
   const authEmail =
     `user-${crypto.randomUUID()}@users.example.com`
 
-  // Supabase Authユーザー作成
+  // Authユーザー作成
   const { data: created, error: createError } =
     await admin.auth.admin.createUser({
       email: authEmail,
@@ -145,30 +152,40 @@ async function registerUser(
     })
 
   if (createError || !created.user) {
-    return json({ error: 'ユーザーを登録できませんでした' }, 400)
+    return json({
+      error: 'ユーザーを登録できませんでした',
+    }, 400)
   }
 
-  // profilesテーブルに登録
-  const { error: profileError } = await admin
-    .from('profiles')
-    .insert({
-      id: created.user.id,
-      username,
-      auth_email: authEmail,
-    })
+  // profiles登録
+  const { error: profileError } =
+    await admin
+      .from('profiles')
+      .insert({
+        id: created.user.id,
+        username,
+        auth_email: authEmail,
+      })
 
-  // profilesへの登録に失敗した場合はAuthユーザーを取り消す
   if (profileError) {
     await admin.auth.admin.deleteUser(created.user.id)
 
     if (profileError.code === '23505') {
-      return json({ error: 'このユーザー名は使用されています' }, 409)
+      return json({
+        error: 'このユーザー名は使用されています',
+      }, 409)
     }
 
-    return json({ error: 'プロフィールを登録できませんでした' }, 500)
+    return json({
+      error: 'プロフィールを登録できませんでした',
+    }, 500)
   }
-    // 新規登録ボーナス5,000 CHIPを付与
-   const {
+
+  // =====================================
+  // 新規登録ボーナス5,000 CHIP
+  // =====================================
+
+  const {
     data: walletCreated,
     error: walletError,
   } = await admin.rpc(
@@ -185,13 +202,29 @@ async function registerUser(
       walletCreated,
     })
 
-    // 登録失敗時はプロフィールとAuthユーザーを取り消す
-    await admin
-      .from('profiles')
-      .delete()
-      .eq('id', created.user.id)
+    // ボーナス付与に失敗した場合は登録を取り消す
+    const { error: profileDeleteError } =
+      await admin
+        .from('profiles')
+        .delete()
+        .eq('id', created.user.id)
 
-    await admin.auth.admin.deleteUser(created.user.id)
+    if (profileDeleteError) {
+      console.error(
+        'signup profile cleanup failed:',
+        profileDeleteError.message
+      )
+    }
+
+    const { error: authDeleteError } =
+      await admin.auth.admin.deleteUser(created.user.id)
+
+    if (authDeleteError) {
+      console.error(
+        'signup auth cleanup failed:',
+        authDeleteError.message
+      )
+    }
 
     return json({
       error: '新規登録ボーナスの付与に失敗しました。再度登録してください。',
@@ -200,7 +233,7 @@ async function registerUser(
 
   return json({
     success: true,
-    message: '登録しました。ユーザー名とパスワードでログインしてください。',
+    message: '登録しました。5,000 CHIPをプレゼントしました！ユーザー名とパスワードでログインしてください。',
   })
 }
 
@@ -777,6 +810,120 @@ async function adminDeleteUser(
   return json({
     success: true,
     message: '一般ユーザーの登録を解除しました',
+  })
+}
+
+// =====================================
+// 管理者：CHIP配布履歴
+// =====================================
+
+async function getAdminChipHistory(
+  request: Request,
+  env: Env
+) {
+  const { auth, response } =
+    await authenticateAdminRequest(request, env)
+
+  if (response || !auth) return response!
+
+  const url = new URL(request.url)
+  const page = Number(url.searchParams.get('page') ?? 1)
+  const pageSize = 50
+
+  if (
+    !Number.isSafeInteger(page) ||
+    page < 1 ||
+    page > 10000
+  ) {
+    return json({ error: 'ページ番号が不正です' }, 400)
+  }
+
+  const from = (page - 1) * pageSize
+  const to = from + pageSize - 1
+
+  const { data: rows, error, count } = await auth.admin
+    .from('casino_chip_ledger')
+    .select(`
+      id,
+      user_id,
+      actor_user_id,
+      amount,
+      transaction_type,
+      details,
+      created_at
+    `, { count: 'exact' })
+    .order('created_at', { ascending: false })
+    .range(from, to)
+
+  if (error) {
+    console.error('admin chip history failed:', {
+      code: error.code,
+      message: error.message,
+    })
+
+    return json({
+      error: 'CHIP配布履歴を取得できませんでした',
+    }, 500)
+  }
+
+  const historyRows = rows ?? []
+
+  // 配布先と実行者のユーザー名をまとめて取得
+  const userIds = [
+    ...new Set(
+      historyRows.flatMap(row => [
+        row.user_id,
+        ...(row.actor_user_id ? [row.actor_user_id] : []),
+      ])
+    ),
+  ]
+
+  let usernameMap = new Map<string, string>()
+
+  if (userIds.length > 0) {
+    const { data: profiles, error: profileError } =
+      await auth.admin
+        .from('profiles')
+        .select('id, username')
+        .in('id', userIds)
+
+    if (profileError) {
+      console.error('admin history profiles failed:', profileError.message)
+
+      return json({
+        error: '履歴のユーザー情報を取得できませんでした',
+      }, 500)
+    }
+
+    usernameMap = new Map(
+      (profiles ?? []).map(profile => [
+        profile.id,
+        profile.username,
+      ])
+    )
+  }
+
+  return json({
+    success: true,
+    page,
+    pageSize,
+    total: count ?? 0,
+    hasMore: from + historyRows.length < (count ?? 0),
+
+    history: historyRows.map(row => ({
+      id: String(row.id),
+      userId: row.user_id,
+      username:
+        usernameMap.get(row.user_id) ?? '削除済みユーザー',
+      actorUserId: row.actor_user_id,
+      actorUsername: row.actor_user_id
+        ? usernameMap.get(row.actor_user_id) ?? '削除済みユーザー'
+        : null,
+      amount: Number(row.amount),
+      transactionType: row.transaction_type,
+      details: row.details,
+      createdAt: row.created_at,
+    })),
   })
 }
 
@@ -3126,6 +3273,14 @@ export default {
         return await adminDeleteUser(request, env)
       }
 
+      // CHIP配布履歴
+      if (
+        request.method === 'GET' &&
+        url.pathname === '/api/admin/chips/history'
+      ) {
+        return await getAdminChipHistory(request, env)
+      }
+
       // ポーカーロビー
       if (
         request.method === 'GET' &&
@@ -3185,6 +3340,8 @@ export default {
       if (url.pathname.startsWith('/api/')) {
         return json({ error: 'Not found' }, 404)
       }
+
+
 
       return new Response('Not Found', { status: 404 })
     } catch (error) {

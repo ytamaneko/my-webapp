@@ -55,9 +55,10 @@ async function adminRequest<T>(
 
 type Props = {
   onBack: () => void
+  onHistory: () => void
 }
 
-function AdminPage({ onBack }: Props) {
+function AdminPage({ onBack, onHistory }: Props) {
   const [users, setUsers] = useState<AdminUser[]>([])
   const [selectedUserId, setSelectedUserId] = useState('')
   const [amount, setAmount] = useState('1000')
@@ -281,7 +282,13 @@ function AdminPage({ onBack }: Props) {
       <section className="admin-users-panel">
         <div className="admin-users-heading">
           <h2>USER MANAGEMENT</h2>
-
+          
+          <button
+            type="button"
+            onClick={onHistory}
+          >
+            📋 CHIP配布履歴
+          </button>
           <button
             type="button"
             onClick={() => void loadUsers(page)}

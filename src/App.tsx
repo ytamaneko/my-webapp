@@ -2,6 +2,7 @@ import Blackjack from './pages/Blackjack'
 import PokerLobby from './pages/PokerLobby'
 import Slots from './pages/Slots'
 import AdminPage from './pages/AdminPage'
+import AdminChipHistory from './pages/AdminChipHistory'
 import { useEffect, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { supabase } from './supabase'
@@ -66,7 +67,7 @@ function App() {
   const [walletLoading, setWalletLoading] = useState(false)
 
   const [activeGame, setActiveGame] = useState<
-    'home' | 'blackjack' | 'slots' | 'poker' | 'admin'
+    'home' | 'blackjack' | 'slots' | 'poker' | 'admin' | 'admin-history'
   >('home')
   
 
@@ -408,12 +409,17 @@ useEffect(() => {
             </p>
           )}
         </section>
+      ) : activeGame === 'admin-history' ? (
+        <AdminChipHistory
+          onBack={() => setActiveGame('admin')}
+        />
       ) : activeGame === 'admin' ? (
         <AdminPage
           onBack={() => setActiveGame('home')}
+          onHistory={() => setActiveGame('admin-history')}
         />
       ) : activeGame === 'blackjack' ? (
-        <Blackjack
+              <Blackjack
           onBack={() => setActiveGame('home')}
           onBalanceChange={setChipBalance}
         />
