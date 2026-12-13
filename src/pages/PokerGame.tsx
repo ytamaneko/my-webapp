@@ -163,6 +163,291 @@ async function pokerRequest<T>(
   return result
 }
 
+// =====================================
+// 初心者向けポーカーガイド
+// =====================================
+
+function PokerGuide() {
+  const [isOpen, setIsOpen] = useState(false)
+
+  return (
+    <>
+      <div className="poker-guide-toolbar">
+        <button
+          type="button"
+          className="poker-guide-open-button"
+          onClick={() => setIsOpen(true)}
+        >
+          📖 初心者ガイド・役の強さ
+        </button>
+      </div>
+
+      {isOpen && (
+        <div
+          className="poker-guide-overlay"
+          onClick={() => setIsOpen(false)}
+        >
+          <section
+            className="poker-guide-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="poker-guide-title"
+            onClick={event => event.stopPropagation()}
+          >
+            <header className="poker-guide-header">
+              <h2 id="poker-guide-title">
+                ♠ テキサスホールデム入門
+              </h2>
+
+              <button
+                type="button"
+                className="poker-guide-close-button"
+                onClick={() => setIsOpen(false)}
+                aria-label="ガイドを閉じる"
+              >
+                ×
+              </button>
+            </header>
+
+            <div className="poker-guide-body">
+
+              <section className="poker-guide-section">
+                <h3>🏆 ポーカーの役の強さ</h3>
+
+                <p className="poker-guide-description">
+                  上にある役ほど強くなります。
+                  1位から順番に確認しましょう。
+                </p>
+
+                <ol className="poker-guide-ranking">
+                  <li>
+                    <span className="poker-guide-number">1</span>
+                    <div>
+                      <strong>ロイヤルフラッシュ</strong>
+                      <p>同じマークの A・K・Q・J・10。</p>
+                      <small>例：♠A ♠K ♠Q ♠J ♠10</small>
+                    </div>
+                  </li>
+
+                  <li>
+                    <span className="poker-guide-number">2</span>
+                    <div>
+                      <strong>ストレートフラッシュ</strong>
+                      <p>同じマークで数字が5枚連続。</p>
+                      <small>例：♥9 ♥8 ♥7 ♥6 ♥5</small>
+                    </div>
+                  </li>
+
+                  <li>
+                    <span className="poker-guide-number">3</span>
+                    <div>
+                      <strong>フォーカード</strong>
+                      <p>同じ数字が4枚。</p>
+                      <small>例：K K K K 2</small>
+                    </div>
+                  </li>
+
+                  <li>
+                    <span className="poker-guide-number">4</span>
+                    <div>
+                      <strong>フルハウス</strong>
+                      <p>同じ数字3枚と、同じ数字2枚の組み合わせ。</p>
+                      <small>例：Q Q Q 7 7</small>
+                    </div>
+                  </li>
+
+                  <li>
+                    <span className="poker-guide-number">5</span>
+                    <div>
+                      <strong>フラッシュ</strong>
+                      <p>同じマークが5枚。数字の連続は不要。</p>
+                      <small>例：♠A ♠J ♠8 ♠5 ♠2</small>
+                    </div>
+                  </li>
+
+                  <li>
+                    <span className="poker-guide-number">6</span>
+                    <div>
+                      <strong>ストレート</strong>
+                      <p>マークに関係なく数字が5枚連続。</p>
+                      <small>例：9 8 7 6 5</small>
+                    </div>
+                  </li>
+
+                  <li>
+                    <span className="poker-guide-number">7</span>
+                    <div>
+                      <strong>スリーカード</strong>
+                      <p>同じ数字が3枚。</p>
+                      <small>例：8 8 8 K 3</small>
+                    </div>
+                  </li>
+
+                  <li>
+                    <span className="poker-guide-number">8</span>
+                    <div>
+                      <strong>ツーペア</strong>
+                      <p>同じ数字2枚の組み合わせが2組。</p>
+                      <small>例：A A 7 7 K</small>
+                    </div>
+                  </li>
+
+                  <li>
+                    <span className="poker-guide-number">9</span>
+                    <div>
+                      <strong>ワンペア</strong>
+                      <p>同じ数字が2枚。</p>
+                      <small>例：J J A 8 4</small>
+                    </div>
+                  </li>
+
+                  <li>
+                    <span className="poker-guide-number">10</span>
+                    <div>
+                      <strong>ハイカード</strong>
+                      <p>上記の役がない状態。一番強い数字で勝負します。</p>
+                      <small>例：A J 9 6 3</small>
+                    </div>
+                  </li>
+                </ol>
+
+                <p className="poker-guide-tip">
+                  ※同じ役同士なら、役を構成する数字や残りのカードの数字を比べます。
+                  すべて同じ強さなら引き分けとなり、ポットを分けます。
+                  マークの種類自体に強弱はありません。
+                </p>
+              </section>
+
+              <section className="poker-guide-section">
+                <h3>🃏 ゲームの基本ルール</h3>
+
+                <p>
+                  最初に自分だけが見られる手札を2枚受け取ります。
+                  その後、全員が使えるコミュニティカードが最大5枚公開されます。
+                </p>
+
+                <div className="poker-guide-flow">
+                  <div>
+                    <strong>① プリフロップ</strong>
+                    <span>各プレイヤーに手札2枚が配られます。</span>
+                  </div>
+
+                  <div>
+                    <strong>② フロップ</strong>
+                    <span>コミュニティカードが3枚公開されます。</span>
+                  </div>
+
+                  <div>
+                    <strong>③ ターン</strong>
+                    <span>4枚目のカードが公開されます。</span>
+                  </div>
+
+                  <div>
+                    <strong>④ リバー</strong>
+                    <span>最後の5枚目が公開されます。</span>
+                  </div>
+
+                  <div>
+                    <strong>⑤ ショーダウン</strong>
+                    <span>残ったプレイヤーの役を比べ、勝者を決めます。</span>
+                  </div>
+                </div>
+
+                <p className="poker-guide-tip">
+                  ※手札2枚とコミュニティカード5枚、合計7枚から
+                  最も強い5枚を選びます。自分の手札は0〜2枚使う場合があり、
+                  コミュニティカードだけで役が完成することもあります。
+                </p>
+              </section>
+
+              <section className="poker-guide-section">
+                <h3>🎮 操作ボタンの意味</h3>
+
+                <div className="poker-guide-actions">
+                  <div>
+                    <strong className="guide-fold">FOLD</strong>
+                    <p>今回の勝負から降ります。すでにポットに入れたチップは戻りません。</p>
+                  </div>
+
+                  <div>
+                    <strong className="guide-check">CHECK</strong>
+                    <p>追加でチップを賭けずに順番を回します。自分が合わせるベットがないときに使えます。</p>
+                  </div>
+
+                  <div>
+                    <strong className="guide-call">CALL</strong>
+                    <p>現在のベット額に合わせてチップを出します。</p>
+                  </div>
+
+                  <div>
+                    <strong className="guide-bet">BET</strong>
+                    <p>まだ誰もベットしていないときに、最初のチップを賭けます。</p>
+                  </div>
+
+                  <div>
+                    <strong className="guide-raise">RAISE</strong>
+                    <p>すでに出ているベット額より、さらに大きな額を賭けます。</p>
+                  </div>
+
+                  <div>
+                    <strong className="guide-all-in">ALL-IN</strong>
+                    <p>自分の残りチップをすべて賭けます。状況によってサイドポットが発生します。</p>
+                  </div>
+                </div>
+              </section>
+
+              <section className="poker-guide-section">
+                <h3>💰 ブラインドとポット</h3>
+
+                <p>
+                  ハンド開始時には、指定されたプレイヤーが強制的にチップを出します。
+                  これをブラインドと呼びます。
+                </p>
+
+                <div className="poker-guide-blinds">
+                  <div>
+                    <span>SMALL BLIND</span>
+                    <strong>10 CHIP</strong>
+                  </div>
+
+                  <div>
+                    <span>BIG BLIND</span>
+                    <strong>20 CHIP</strong>
+                  </div>
+                </div>
+
+                <p>
+                  プレイヤーが賭けたチップはポットに集まります。
+                  最後まで残ったプレイヤー、またはショーダウンで最も強い役を作ったプレイヤーが
+                  ポットを獲得します。
+                </p>
+
+                <p className="poker-guide-tip">
+                  ※ALL-INしたプレイヤーがいる場合、賭けた額に応じて
+                  メインポットとサイドポットに分かれることがあります。
+                </p>
+              </section>
+
+              <p className="poker-guide-footer">
+                このゲームは仮想CHIP専用です。
+              </p>
+
+            </div>
+
+            <button
+              type="button"
+              className="poker-guide-done-button"
+              onClick={() => setIsOpen(false)}
+            >
+              ゲームに戻る
+            </button>
+          </section>
+        </div>
+      )}
+    </>
+  )
+}
+
 export default function PokerGame({ tableId }: Props) {
   const [snapshot, setSnapshot] =
     useState<PokerSnapshot | null>(null)
@@ -358,6 +643,7 @@ export default function PokerGame({ tableId }: Props) {
   if (loading && !snapshot) {
     return (
       <section className="poker-game">
+        <PokerGuide />
         <p className="poker-game-loading">
           ゲームを読み込んでいます...
         </p>
@@ -368,6 +654,7 @@ export default function PokerGame({ tableId }: Props) {
   if (!snapshot) {
     return (
       <section className="poker-game">
+        <PokerGuide />
         <p className="poker-game-error">
           {errorMessage || 'ゲーム情報を取得できませんでした'}
         </p>
@@ -391,6 +678,7 @@ if (table.status === 'waiting' && table.lastResult) {
 
   return (
     <section className="poker-game">
+      <PokerGuide />
 
       <header className="poker-game-header">
         <div>
@@ -506,6 +794,7 @@ if (table.status === 'waiting' && table.lastResult) {
 if (table.status === 'waiting') {
   return (
     <section className="poker-game">
+      <PokerGuide />
       <p className="poker-waiting-turn">
         次のハンドを待っています...
       </p>
@@ -517,6 +806,7 @@ if (table.status === 'waiting') {
     if (!odds) {
     return (
         <section className="poker-game">
+          <PokerGuide />
         <p className="poker-game-error">
             役の計算に失敗しました。
             カード情報を再読み込みしてください。
@@ -610,6 +900,7 @@ if (table.status === 'waiting') {
 
   return (
     <section className="poker-game">
+      <PokerGuide />
 
       <header className="poker-game-header">
         <div>
@@ -724,7 +1015,8 @@ if (table.status === 'waiting') {
         </p>
 
         <p className="poker-odds-note">
-            ※役の5枚には自分の手札を最低1枚含めます。
+              ※手札2枚とコミュニティカード5枚の計7枚から、
+                最も強い5枚を選びます。手札は0〜2枚使います。
         </p>
 
         </section>
