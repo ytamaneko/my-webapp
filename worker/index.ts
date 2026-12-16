@@ -1890,10 +1890,31 @@ async function createPokerTable(
     return json({ error: 'ログインが必要です' }, 401)
   }
 
+  // 画面から送られたBUY-INを取得
+  const body = await readBody(request)
+
+  // 500・1000・5000 CHIP以外は受け付けない
+  const allowedBuyIns = [500, 1000, 5000]
+
+  if (
+    !body ||
+    typeof body.buyIn !== 'number' ||
+    !Number.isSafeInteger(body.buyIn) ||
+    !allowedBuyIns.includes(body.buyIn)
+  ) {
+    return json({
+      error: 'BUY-INは500、1000、5000 CHIPから選択してください',
+    }, 400)
+  }
+
+  const buyIn = body.buyIn
+
+  // SupabaseにBUY-INを渡してテーブル作成
   const { data, error } = await auth.admin.rpc(
     'casino_poker_create_table',
     {
       p_user_id: auth.user.id,
+      p_buy_in: buyIn,
     }
   )
 
@@ -1916,6 +1937,8 @@ async function createPokerTable(
     stack: Number(result.stack),
     balance: Number(result.balance),
     buyIn: Number(result.buy_in),
+    smallBlind: buyIn / 50,
+    bigBlind: buyIn / 25,
   })
 }
 

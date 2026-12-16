@@ -295,3 +295,41 @@
   width: 100%;
   box-sizing: border-box;
 }
+.poker-buyin-options {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin: 18px 0;
+}
+
+.poker-buyin-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 5px;
+  border: 1px solid #a98b42;
+  border-radius: 9px;
+  background: #14271e;
+  color: white;
+  cursor: pointer;
+}
+
+.poker-buyin-option strong {
+  color: #f4d77d;
+}
+
+.poker-buyin-option span {
+  color: #ccc;
+  font-size: 12px;
+}
+
+.poker-buyin-option.selected {
+  border: 2px solid #f4d77d;
+  background: #385333;
+}
+
+.poker-buyin-selected {
+  color: #f4d77d !important;
+  text-align: center;
+}

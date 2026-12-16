@@ -6,7 +6,7 @@ import {
 } from '../casinoSound'
 import { supabase } from '../supabase'
 import './PokerLobby.css'
-
+const BUY_IN_OPTIONS = [500, 1000, 5000] as const
 type PokerPlayer = {
   username: string
   seatNo: number
@@ -87,6 +87,7 @@ export default function PokerLobby({
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [errorMessage, setErrorMessage] = useState('')
+  const [selectedBuyIn, setSelectedBuyIn] = useState(500)
 
   // ロビー更新
   const loadLobby = useCallback(async () => {
@@ -143,8 +144,10 @@ export default function PokerLobby({
   async function createTable() {
     if (busy || myTable) return
 
-    if (balance === null || balance < 500) {
-      setErrorMessage('参加には500 CHIP必要です')
+    if (balance === null || balance < selectedBuyIn) {
+      setErrorMessage(
+        `作成には${selectedBuyIn.toLocaleString('ja-JP')} CHIP必要です`
+      )
       return
     }
 
@@ -154,11 +157,15 @@ export default function PokerLobby({
 
     try {
       unlockCasinoAudio()
+
       const result = await pokerApi<{
         tableId: string
         balance: number
       }>('/api/casino/poker/create', {
         method: 'POST',
+        body: JSON.stringify({
+          buyIn: selectedBuyIn,
+        }),
       })
 
       setBalance(Number(result.balance))
@@ -458,12 +465,34 @@ export default function PokerLobby({
       {/* テーブル作成 */}
       {!myTable && (
         <section className="poker-create-section">
-          <h2>CREATE TABLE</h2>
+        <p>
+          新しい対戦テーブルを作成します。
+          BUY-INを選択してください。
+        </p>
 
-          <p>
-            新しい対戦テーブルを作成します。
-            参加費は500 CHIPです。
-          </p>
+        <div className="poker-buyin-options">
+          {BUY_IN_OPTIONS.map(amount => (
+            <button
+              key={amount}
+              type="button"
+              className={
+                selectedBuyIn === amount
+                  ? 'poker-buyin-option selected'
+                  : 'poker-buyin-option'
+              }
+              onClick={() => setSelectedBuyIn(amount)}
+              disabled={busy}
+            >
+              <strong>{amount.toLocaleString('ja-JP')} CHIP</strong>
+              <span>SB {amount / 50} / BB {amount / 25}</span>
+            </button>
+          ))}
+        </div>
+
+        <p className="poker-buyin-selected">
+          選択中：
+          {selectedBuyIn.toLocaleString('ja-JP')} CHIP
+        </p>
 
           <button
             className="poker-create-button"
@@ -472,7 +501,7 @@ export default function PokerLobby({
               busy ||
               loading ||
               balance === null ||
-              balance < 500
+              balance < selectedBuyIn
             }
           >
             {busy ? 'PROCESSING...' : '+ CREATE NEW TABLE'}
