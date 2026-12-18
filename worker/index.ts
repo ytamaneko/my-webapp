@@ -1079,6 +1079,127 @@ function resolveBlackjack(
   return { result: 'push', payout: bet }
 }
 
+// =====================================
+// ブラックジャック：スプリット用の手札管理
+// =====================================
+
+type BlackjackHandStatus =
+  | 'active'
+  | 'pending'
+  | 'stood'
+  | 'bust'
+
+type BlackjackHand = {
+  cards: BlackjackCard[]
+  bet: number
+  splitAces: boolean
+  status: BlackjackHandStatus
+  result?: string | null
+  payout?: number
+}
+
+// 古いゲームデータにも対応して手札を読み込む
+function getBlackjackHands(game: {
+  player_hands: unknown
+  player_cards: unknown
+  bet: unknown
+}): BlackjackHand[] {
+  const savedHands = game.player_hands
+
+  if (!Array.isArray(savedHands) || savedHands.length === 0) {
+    return [{
+      cards: Array.isArray(game.player_cards)
+        ? game.player_cards as BlackjackCard[]
+        : [],
+      bet: Number(game.bet),
+      splitAces: false,
+      status: 'active',
+      result: null,
+      payout: 0,
+    }]
+  }
+
+  return savedHands.map((value) => {
+    const hand = value as Record<string, unknown>
+
+    const validStatus = [
+      'active',
+      'pending',
+      'stood',
+      'bust',
+    ].includes(String(hand.status))
+      ? hand.status as BlackjackHandStatus
+      : 'active'
+
+    return {
+      cards: Array.isArray(hand.cards)
+        ? hand.cards as BlackjackCard[]
+        : [],
+      bet: Number(hand.bet),
+      splitAces: hand.splitAces === true,
+      status: validStatus,
+      result: typeof hand.result === 'string'
+        ? hand.result
+        : null,
+      payout: Number(hand.payout ?? 0),
+    }
+  })
+}
+
+// スプリットできるカードの価値を判定
+function blackjackSplitValue(card: BlackjackCard): string {
+  if (card.rank === 'A') return 'A'
+
+  if (['10', 'J', 'Q', 'K'].includes(card.rank)) {
+    return '10'
+  }
+
+  return card.rank
+}
+
+// 次の手札をアクティブにする
+function activateNextBlackjackHand(
+  hands: BlackjackHand[],
+  currentIndex: number
+): number {
+  for (
+    let index = currentIndex + 1;
+    index < hands.length;
+    index++
+  ) {
+    const hand = hands[index]
+
+    if (hand.status !== 'pending') continue
+
+    const score = blackjackScore(hand.cards)
+
+    // 21を超えていたらバースト
+    if (score > 21) {
+      hand.status = 'bust'
+      hand.result = 'player_bust'
+      hand.payout = 0
+      continue
+    }
+
+    // 21なら自動的にSTAND
+    if (score === 21) {
+      hand.status = 'stood'
+      continue
+    }
+
+    hand.status = 'active'
+    return index
+  }
+
+  return -1
+}
+
+// 山札から1枚引く
+function drawBlackjackCard(
+  deck: BlackjackCard[]
+): BlackjackCard | null {
+  return deck.pop() ?? null
+}
 // Bearer Tokenによる本人確認
 async function authenticateBlackjackRequest(
   request: Request,
@@ -1128,7 +1249,9 @@ async function getCurrentBlackjack(
       message: error.message,
     })
 
-    return json({ error: 'ゲーム情報を取得できませんでした' }, 500)
+    return json({
+      error: 'ゲーム情報を取得できませんでした',
+    }, 500)
   }
 
   if (!game) {
@@ -1138,7 +1261,20 @@ async function getCurrentBlackjack(
     })
   }
 
-  const playerCards = game.player_cards as BlackjackCard[]
+  const hands = getBlackjackHands(game)
+
+  const savedIndex = Number(game.active_hand_index)
+
+  const activeHandIndex =
+    savedIndex >= 0 && savedIndex < hands.length
+      ? savedIndex
+      : hands.findIndex(hand => hand.status === 'active')
+
+  const visibleIndex = activeHandIndex >= 0
+    ? activeHandIndex
+    : 0
+
+  const visibleHand = hands[visibleIndex]
   const dealerCards = game.dealer_cards as BlackjackCard[]
 
   return json({
@@ -1149,8 +1285,18 @@ async function getCurrentBlackjack(
       status: 'active',
       result: null,
       payout: 0,
-      playerCards,
-      playerScore: blackjackScore(playerCards),
+
+      playerCards: visibleHand.cards,
+      playerScore: blackjackScore(visibleHand.cards),
+
+      playerHands: hands.map(hand => ({
+        ...hand,
+        score: blackjackScore(hand.cards),
+      })),
+
+      activeHandIndex,
+      isSplit: Boolean(game.is_split),
+
       dealerCards: [dealerCards[0]],
       dealerHoleCardHidden: true,
     },
@@ -1158,6 +1304,10 @@ async function getCurrentBlackjack(
 }
 
 // ゲーム開始
+// =====================================
+// ブラックジャック開始：スプリット対応
+// =====================================
+
 async function startBlackjack(
   request: Request,
   env: Env
@@ -1169,6 +1319,7 @@ async function startBlackjack(
   }
 
   const body = await readBody(request)
+
   if (!body) {
     return json({ error: '入力内容が不正です' }, 400)
   }
@@ -1222,14 +1373,30 @@ async function startBlackjack(
     payout = 0
   }
 
+  const playerHand: BlackjackHand = {
+    cards: playerCards,
+    bet,
+    splitAces: false,
+    status: status === 'active' ? 'active' : 'stood',
+    result,
+    payout,
+  }
+
+  const playerHands: BlackjackHand[] = [playerHand]
+  const activeHandIndex = status === 'active' ? 0 : -1
+
+  // 新しいDB関数でゲーム開始
   const { data, error } = await auth.admin.rpc(
-    'casino_blackjack_start',
+    'casino_blackjack_start_v2',
     {
       p_user_id: auth.user.id,
       p_bet: bet,
       p_player_cards: playerCards,
       p_dealer_cards: dealerCards,
       p_remaining_deck: deck,
+      p_player_hands: playerHands,
+      p_active_hand_index: activeHandIndex,
+      p_is_split: false,
       p_status: status,
       p_result: result,
       p_payout: payout,
@@ -1248,7 +1415,9 @@ async function startBlackjack(
       message,
     })
 
-    return json({ error: 'ゲームを開始できませんでした' }, 500)
+    return json({
+      error: 'ゲームを開始できませんでした',
+    }, 500)
   }
 
   return json({
@@ -1259,16 +1428,31 @@ async function startBlackjack(
     result,
     payout,
     balance: data.balance,
+
     playerCards,
     playerScore: blackjackScore(playerCards),
+
+    playerHands: playerHands.map(hand => ({
+      ...hand,
+      score: blackjackScore(hand.cards),
+    })),
+
+    activeHandIndex,
+    isSplit: false,
+
     dealerCards: status === 'settled'
       ? dealerCards
       : [dealerCards[0]],
+
     dealerHoleCardHidden: status === 'active',
   })
 }
 
 // HIT・STAND・DOUBLE
+// =====================================
+// ブラックジャック操作：HIT / STAND / DOUBLE / SPLIT
+// =====================================
+
 async function blackjackAction(
   request: Request,
   env: Env
@@ -1284,11 +1468,14 @@ async function blackjackAction(
   if (
     !body ||
     typeof body.gameId !== 'string' ||
-    !['hit', 'stand', 'double'].includes(String(body.action))
+    !['hit', 'stand', 'double', 'split'].includes(
+      String(body.action)
+    )
   ) {
     return json({ error: '操作内容が不正です' }, 400)
   }
 
+  // ゲームを取得
   const { data: game, error: loadError } =
     await auth.admin
       .from('casino_blackjack_games')
@@ -1303,7 +1490,9 @@ async function blackjackAction(
       message: loadError.message,
     })
 
-    return json({ error: 'ゲーム情報を取得できませんでした' }, 500)
+    return json({
+      error: 'ゲーム情報を取得できませんでした',
+    }, 500)
   }
 
   if (!game) {
@@ -1311,12 +1500,12 @@ async function blackjackAction(
   }
 
   if (game.status !== 'active') {
-    return json({ error: 'このゲームは終了しています' }, 409)
+    return json({
+      error: 'このゲームは終了しています',
+    }, 409)
   }
 
-  const playerCards = [
-    ...(game.player_cards as BlackjackCard[]),
-  ]
+  const hands = getBlackjackHands(game)
 
   const dealerCards = [
     ...(game.dealer_cards as BlackjackCard[]),
@@ -1328,69 +1517,290 @@ async function blackjackAction(
 
   const action = String(body.action)
 
-  let newStatus: 'active' | 'settled' = 'active'
-  let result: string | null = null
-  let payout = 0
-  let additionalBet = 0
+  let activeHandIndex = Number(game.active_hand_index)
 
-  if (action === 'double') {
-    if (game.version !== 1 || playerCards.length !== 2) {
+  if (
+    !Number.isInteger(activeHandIndex) ||
+    activeHandIndex < 0 ||
+    activeHandIndex >= hands.length
+  ) {
+    activeHandIndex = hands.findIndex(
+      hand => hand.status === 'active'
+    )
+  }
+
+  const activeHand = hands[activeHandIndex]
+
+  if (
+    !activeHand ||
+    activeHand.status !== 'active'
+  ) {
+    return json({
+      error: '操作できる手札がありません。再読み込みしてください。',
+    }, 409)
+  }
+
+  let additionalBet = 0
+  let additionalBetReason: string | null = null
+
+  // =====================================
+  // SPLIT
+  // =====================================
+
+  if (action === 'split') {
+
+    // 1回だけスプリット可能
+    if (
+      hands.length !== 1 ||
+      Boolean(game.is_split) ||
+      activeHand.cards.length !== 2
+    ) {
       return json({
-        error: 'DOUBLEは最初の2枚のときだけ使用できます',
+        error: 'スプリットは最初の2枚のときだけ使用できます',
       }, 400)
     }
 
-    additionalBet = Number(game.bet)
-  }
+    const firstCard = activeHand.cards[0]
+    const secondCard = activeHand.cards[1]
 
-  // HITまたはDOUBLEで1枚引く
-  if (action === 'hit' || action === 'double') {
-    const nextCard = deck.pop()
-
-    if (!nextCard) {
-      return json({ error: 'カードが不足しています' }, 500)
+    // 同じ価値のカードか確認
+    if (
+      blackjackSplitValue(firstCard) !==
+      blackjackSplitValue(secondCard)
+    ) {
+      return json({
+        error: '同じ価値のカード2枚のときだけスプリットできます',
+      }, 400)
     }
 
-    playerCards.push(nextCard)
+    if (deck.length < 2) {
+      return json({
+        error: 'カードが不足しています',
+      }, 500)
+    }
+
+    // 元のベットと同じ額を追加
+    additionalBet = activeHand.bet
+    additionalBetReason = 'split'
+
+    const isAceSplit =
+      firstCard.rank === 'A' &&
+      secondCard.rank === 'A'
+
+    const firstDraw = drawBlackjackCard(deck)
+    const secondDraw = drawBlackjackCard(deck)
+
+    if (!firstDraw || !secondDraw) {
+      return json({
+        error: 'カードが不足しています',
+      }, 500)
+    }
+
+    // 2つの手札に分ける
+    const firstHand: BlackjackHand = {
+      cards: [firstCard, firstDraw],
+      bet: activeHand.bet,
+      splitAces: isAceSplit,
+      status: 'active',
+      result: null,
+      payout: 0,
+    }
+
+    const secondHand: BlackjackHand = {
+      cards: [secondCard, secondDraw],
+      bet: activeHand.bet,
+      splitAces: isAceSplit,
+      status: 'pending',
+      result: null,
+      payout: 0,
+    }
+
+    hands.splice(0, hands.length, firstHand, secondHand)
+
+    if (isAceSplit) {
+      // Aをスプリットした場合は各1枚で終了
+      firstHand.status = 'stood'
+      secondHand.status = 'stood'
+      activeHandIndex = -1
+
+    } else {
+      // 最初の手札が21なら自動的に終了
+      if (blackjackScore(firstHand.cards) === 21) {
+        firstHand.status = 'stood'
+        activeHandIndex = activateNextBlackjackHand(
+          hands,
+          0
+        )
+      } else {
+        activeHandIndex = 0
+      }
+    }
+
+  } else {
+
+    // =====================================
+    // HIT / STAND / DOUBLE
+    // =====================================
+
+    // スプリットしたAには追加カードを引けない
+    if (activeHand.splitAces) {
+      return json({
+        error: 'スプリットしたAには追加でカードを引けません',
+      }, 400)
+    }
+
+    // DOUBLEは各手札の最初の2枚だけ
+    if (
+      action === 'double' &&
+      activeHand.cards.length !== 2
+    ) {
+      return json({
+        error: 'DOUBLEは手札の最初の2枚のときだけ使用できます',
+      }, 400)
+    }
+
+    if (action === 'stand') {
+      activeHand.status = 'stood'
+
+    } else if (action === 'hit' || action === 'double') {
+
+      if (deck.length < 1) {
+        return json({
+          error: 'カードが不足しています',
+        }, 500)
+      }
+
+      if (action === 'double') {
+        additionalBet = activeHand.bet
+        additionalBetReason = 'double'
+
+        activeHand.bet += additionalBet
+      }
+
+      const nextCard = drawBlackjackCard(deck)
+
+      if (!nextCard) {
+        return json({
+          error: 'カードが不足しています',
+        }, 500)
+      }
+
+      activeHand.cards.push(nextCard)
+
+      const score = blackjackScore(activeHand.cards)
+
+      if (score > 21) {
+        activeHand.status = 'bust'
+        activeHand.result = 'player_bust'
+        activeHand.payout = 0
+
+      } else if (
+        action === 'double' ||
+        score === 21
+      ) {
+        activeHand.status = 'stood'
+      }
+
+    }
+
+    // 手札が終了したら次の手札に移る
+    if (activeHand.status !== 'active') {
+      activeHandIndex = activateNextBlackjackHand(
+        hands,
+        activeHandIndex
+      )
+    }
   }
 
-  const playerScore = blackjackScore(playerCards)
+  // =====================================
+  // 全手札の状態を確認
+  // =====================================
 
-  // バースト
-  if (playerScore > 21) {
-    newStatus = 'settled'
-    result = 'player_bust'
-    payout = 0
-  } else if (action === 'stand' || action === 'double' || playerScore === 21) {
-    // ディーラーのプレイ
-    playDealer(dealerCards, deck)
+  const allHandsFinished = hands.every(
+    hand =>
+      hand.status === 'stood' ||
+      hand.status === 'bust'
+  )
 
-    const newBet = Number(game.bet) + additionalBet
+  let newStatus: 'active' | 'settled' =
+    allHandsFinished ? 'settled' : 'active'
 
-    const round = resolveBlackjack(
-      playerCards,
-      dealerCards,
-      newBet
-    )
+  let result: string | null = null
+  let payout = 0
 
-    newStatus = 'settled'
-    result = round.result
-    payout = round.payout
+  if (allHandsFinished) {
+
+    // バーストしていない手札があればディーラーがプレイ
+    if (hands.some(hand => hand.status !== 'bust')) {
+      playDealer(dealerCards, deck)
+    }
+
+    // 手札ごとに個別精算
+    for (const hand of hands) {
+
+      if (hand.status === 'bust') {
+        hand.result = 'player_bust'
+        hand.payout = 0
+        continue
+      }
+
+      const round = resolveBlackjack(
+        hand.cards,
+        dealerCards,
+        hand.bet
+      )
+
+      hand.result = round.result
+      hand.payout = round.payout
+
+      payout += round.payout
+    }
+
+    result = hands.length > 1
+      ? 'split_complete'
+      : hands[0].result ?? 'player_win'
+
+    activeHandIndex = -1
   }
 
-  // DB側でゲーム更新・残高精算を一括処理
+  // 各手札のベット合計
+  const newBet = hands.reduce(
+    (total, hand) => total + hand.bet,
+    0
+  )
+
+  const visibleIndex = activeHandIndex >= 0
+    ? activeHandIndex
+    : 0
+
+  const visibleHand = hands[visibleIndex]
+
+  // =====================================
+  // DB側で更新・CHIP精算を一括処理
+  // =====================================
+
   const { data, error } = await auth.admin.rpc(
-    'casino_blackjack_advance',
+    'casino_blackjack_advance_v2',
     {
       p_game_id: game.id,
       p_user_id: auth.user.id,
       p_expected_version: game.version,
-      p_player_cards: playerCards,
+
+      p_player_cards: visibleHand.cards,
       p_dealer_cards: dealerCards,
       p_remaining_deck: deck,
+
+      p_player_hands: hands,
+      p_active_hand_index: activeHandIndex,
+      p_is_split: hands.length === 2,
+
       p_new_status: newStatus,
       p_result: result,
+
       p_additional_bet: additionalBet,
+      p_additional_bet_reason: additionalBetReason,
+      p_new_bet: newBet,
+
       p_payout: payout,
     }
   )
@@ -1399,7 +1809,9 @@ async function blackjackAction(
     const message = error?.message ?? ''
 
     if (message.includes('INSUFFICIENT_CHIPS')) {
-      return json({ error: 'チップが不足しています' }, 400)
+      return json({
+        error: '追加ベットに必要なチップが不足しています',
+      }, 400)
     }
 
     if (
@@ -1411,12 +1823,23 @@ async function blackjackAction(
       }, 409)
     }
 
+    if (
+      message.includes('INVALID_BET') ||
+      message.includes('BET_LIMIT_EXCEEDED')
+    ) {
+      return json({
+        error: 'ベット金額が不正です',
+      }, 400)
+    }
+
     console.error('blackjack action failed:', {
       code: error?.code,
       message,
     })
 
-    return json({ error: 'ゲーム処理に失敗しました' }, 500)
+    return json({
+      error: 'ゲーム処理に失敗しました',
+    }, 500)
   }
 
   return json({
@@ -1425,15 +1848,26 @@ async function blackjackAction(
     status: newStatus,
     action,
     result,
-    bet: Number(game.bet) + additionalBet,
+    bet: newBet,
     payout,
     balance: data.balance,
     version: data.version,
-    playerCards,
-    playerScore,
+
+    playerCards: visibleHand.cards,
+    playerScore: blackjackScore(visibleHand.cards),
+
+    playerHands: hands.map(hand => ({
+      ...hand,
+      score: blackjackScore(hand.cards),
+    })),
+
+    activeHandIndex,
+    isSplit: hands.length === 2,
+
     dealerCards: newStatus === 'settled'
       ? dealerCards
       : [dealerCards[0]],
+
     dealerHoleCardHidden: newStatus === 'active',
   })
 }

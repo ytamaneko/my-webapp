@@ -12,6 +12,22 @@ type Card = {
   suit: string
 }
 
+type HandStatus =
+  | 'active'
+  | 'pending'
+  | 'stood'
+  | 'bust'
+
+type PlayerHand = {
+  cards: Card[]
+  bet: number
+  splitAces: boolean
+  status: HandStatus
+  result?: string | null
+  payout?: number
+  score?: number
+}
+
 type GameState = {
   gameId: string
   bet: number
@@ -22,6 +38,9 @@ type GameState = {
   playerScore: number
   dealerCards: Card[]
   dealerHoleCardHidden: boolean
+  playerHands?: PlayerHand[]
+  activeHandIndex?: number
+  isSplit?: boolean
 }
 
 type Props = {
@@ -95,9 +114,88 @@ function getResultLabel(result: string | null): string {
     player_bust: 'バースト！あなたの負け',
     dealer_blackjack: 'ディーラーのブラックジャック',
     push: '引き分け！チップを返却しました',
+    split_complete: 'スプリットの勝負が終了しました',
   }
 
   return result ? labels[result] ?? result : ''
+}
+
+function getCardScore(cards: Card[]): number {
+  let total = 0
+  let aces = 0
+
+  for (const card of cards) {
+    if (card.rank === 'A') {
+      total += 11
+      aces++
+    } else if (['10', 'J', 'Q', 'K'].includes(card.rank)) {
+      total += 10
+    } else {
+      total += Number(card.rank)
+    }
+  }
+
+  while (total > 21 && aces > 0) {
+    total -= 10
+    aces--
+  }
+
+  return total
+}
+
+function getSplitValue(rank: string): string {
+  if (rank === 'A') return 'A'
+
+  if (['10', 'J', 'Q', 'K'].includes(rank)) {
+    return '10'
+  }
+
+  return rank
+}
+
+function getHandStatusLabel(status: HandStatus): string {
+  const labels: Record<HandStatus, string> = {
+    active: 'プレイ中',
+    pending: '次の手札',
+    stood: 'スタンド',
+    bust: 'バースト',
+  }
+
+  return labels[status]
+}
+
+// APIから受け取ったデータを画面用に整理
+function toGameState(data: ApiResponse): GameState {
+  const playerCards = data.playerCards ?? []
+  const bet = Number(data.bet ?? 0)
+  const status = data.status ?? 'active'
+
+  const playerHands = data.playerHands?.length
+    ? data.playerHands
+    : [{
+        cards: playerCards,
+        bet,
+        splitAces: false,
+        status: status === 'settled' ? 'stood' as const : 'active' as const,
+        result: data.result ?? null,
+        payout: data.payout ?? 0,
+      }]
+
+  return {
+    gameId: data.gameId ?? '',
+    bet,
+    status,
+    result: data.result ?? null,
+    payout: data.payout ?? 0,
+    playerCards,
+    playerScore: data.playerScore ?? getCardScore(playerCards),
+    dealerCards: data.dealerCards ?? [],
+    dealerHoleCardHidden: data.dealerHoleCardHidden ?? false,
+    playerHands,
+    activeHandIndex:
+      data.activeHandIndex ?? (status === 'active' ? 0 : -1),
+    isSplit: data.isSplit ?? playerHands.length > 1,
+  }
 }
 
 function PlayingCard({ card }: { card: Card }) {
@@ -199,17 +297,7 @@ export default function Blackjack({
 
       updateBalance(result.balance)
 
-      setGame({
-        gameId: result.gameId!,
-        bet: result.bet!,
-        status: result.status!,
-        result: result.result ?? null,
-        payout: result.payout ?? 0,
-        playerCards: result.playerCards!,
-        playerScore: result.playerScore!,
-        dealerCards: result.dealerCards!,
-        dealerHoleCardHidden: result.dealerHoleCardHidden!,
-      })
+      setGame(toGameState(result))
 
       if (result.status === 'settled') {
         setMessage(getResultLabel(result.result ?? null))
@@ -229,7 +317,7 @@ export default function Blackjack({
 
   // HIT・STAND・DOUBLE
   async function performAction(
-    action: 'hit' | 'stand' | 'double'
+    action: 'hit' | 'stand' | 'double' | 'split'
   ) {
     const previousBalance = balance
     if (!game) return
@@ -276,17 +364,7 @@ export default function Blackjack({
         playCasinoSound('chipWin')
       }
 
-      setGame({
-        gameId: result.gameId!,
-        bet: result.bet!,
-        status: result.status!,
-        result: result.result ?? null,
-        payout: result.payout ?? 0,
-        playerCards: result.playerCards!,
-        playerScore: result.playerScore!,
-        dealerCards: result.dealerCards!,
-        dealerHoleCardHidden: result.dealerHoleCardHidden!,
-      })
+      setGame(toGameState(result))
 
       if (result.status === 'settled') {
         setMessage(
@@ -294,9 +372,11 @@ export default function Blackjack({
         )
       } else {
         setMessage(
-          action === 'hit'
-            ? 'カードを引きました'
-            : 'ゲームを続行しています'
+          action === 'split'
+            ? '手札を2つに分けました'
+            : action === 'hit'
+              ? 'カードを引きました'
+              : 'ゲームを続行しています'
         )
       }
     } catch (error) {
@@ -309,6 +389,41 @@ export default function Blackjack({
       setBusy(false)
     }
   }
+
+  const displayedHands: PlayerHand[] = game
+    ? game.playerHands?.length
+      ? game.playerHands
+      : [{
+          cards: game.playerCards,
+          bet: game.bet,
+          splitAces: false,
+          status: game.status === 'active' ? 'active' : 'stood',
+          result: game.result,
+          payout: game.payout,
+        }]
+    : []
+
+  const currentHandIndex = game?.activeHandIndex ??
+    (game?.status === 'active' ? 0 : -1)
+
+  const activeHand =
+    currentHandIndex >= 0
+      ? displayedHands[currentHandIndex]
+      : undefined
+
+  const canSplit = Boolean(
+    game &&
+    game.status === 'active' &&
+    !game.isSplit &&
+    displayedHands.length === 1 &&
+    activeHand &&
+    activeHand.status === 'active' &&
+    activeHand.cards.length === 2 &&
+    getSplitValue(activeHand.cards[0].rank) ===
+      getSplitValue(activeHand.cards[1].rank) &&
+    balance !== null &&
+    balance >= activeHand.bet
+  )
 
   return (
     <main className="blackjack-page">
@@ -411,19 +526,63 @@ export default function Blackjack({
           <div className="bj-table-divider" />
 
           <div className="bj-player">
-            <h2>YOUR HAND</h2>
+            <h2>{game.isSplit ? 'YOUR HANDS' : 'YOUR HAND'}</h2>
 
-            <div className="bj-cards">
-              {game.playerCards.map((card, index) => (
-                <PlayingCard
-                  key={`${card.suit}-${card.rank}-${index}`}
-                  card={card}
-                />
+            <div className="bj-hands">
+              {displayedHands.map((hand, index) => (
+                <div
+                  key={index}
+                  className={[
+                    'bj-hand',
+                    game.status === 'active' &&
+                    index === currentHandIndex
+                      ? 'active'
+                      : '',
+                    hand.status,
+                  ].filter(Boolean).join(' ')}
+                >
+                  <div className="bj-hand-heading">
+                    <strong>HAND {index + 1}</strong>
+
+                    <span className={`bj-hand-status ${hand.status}`}>
+                      {getHandStatusLabel(hand.status)}
+                    </span>
+                  </div>
+
+                  <div className="bj-cards">
+                    {hand.cards.map((card, cardIndex) => (
+                      <PlayingCard
+                        key={`${card.suit}-${card.rank}-${cardIndex}`}
+                        card={card}
+                      />
+                    ))}
+                  </div>
+
+                  <div className="bj-score">
+                    {hand.score ?? getCardScore(hand.cards)}
+                  </div>
+
+                  <p className="bj-hand-bet">
+                    BET：{hand.bet.toLocaleString('ja-JP')} CHIPS
+                  </p>
+
+                  {hand.splitAces && (
+                    <p className="bj-hand-note">
+                      Aのスプリット：追加カードなし
+                    </p>
+                  )}
+
+                  {game.status === 'settled' && hand.result && (
+                    <div className="bj-hand-result">
+                      <strong>{getResultLabel(hand.result)}</strong>
+                      <span>
+                        払戻し：
+                        {(hand.payout ?? 0).toLocaleString('ja-JP')} CHIP
+                      </span>
+                    </div>
+                  )}
+                </div>
               ))}
-            </div>
-
-            <div className="bj-score">
-              {game.playerScore}
             </div>
           </div>
 
@@ -439,7 +598,7 @@ export default function Blackjack({
               <button
                 className="bj-action-button hit"
                 onClick={() => performAction('hit')}
-                disabled={busy}
+                disabled={busy || !activeHand || activeHand.status !== 'active' || activeHand.splitAces}
               >
                 HIT
               </button>
@@ -447,7 +606,7 @@ export default function Blackjack({
               <button
                 className="bj-action-button stand"
                 onClick={() => performAction('stand')}
-                disabled={busy}
+                disabled={busy || !activeHand || activeHand.status !== 'active'}
               >
                 STAND
               </button>
@@ -457,10 +616,23 @@ export default function Blackjack({
                 onClick={() => performAction('double')}
                 disabled={
                   busy ||
-                  game.playerCards.length !== 2
+                  !activeHand ||
+                  activeHand.status !== 'active' ||
+                  activeHand.cards.length !== 2 ||
+                  activeHand.splitAces ||
+                  balance === null ||
+                  balance < activeHand.bet
                 }
               >
                 DOUBLE
+              </button>
+
+              <button
+                className="bj-action-button split"
+                onClick={() => performAction('split')}
+                disabled={busy || !canSplit}
+              >
+                SPLIT
               </button>
             </div>
           )}

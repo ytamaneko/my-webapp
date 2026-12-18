@@ -390,3 +390,134 @@
     display: block;
   }
 }
+
+/* =====================================
+   SPLIT HANDS
+===================================== */
+
+.bj-hands {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.bj-hand {
+  min-width: 0;
+  padding: 14px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 12px;
+  background: rgba(10, 40, 27, 0.65);
+}
+
+.bj-hand.active {
+  border: 2px solid #f3d36f;
+  box-shadow: 0 0 14px rgba(243, 211, 111, 0.3);
+}
+
+.bj-hand.pending {
+  opacity: 0.65;
+}
+
+.bj-hand.bust {
+  border-color: #c75c5c;
+}
+
+.bj-hand-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.bj-hand-heading > strong {
+  color: #f3d36f;
+  font-size: 14px;
+}
+
+.bj-hand-status {
+  padding: 4px 7px;
+  border-radius: 5px;
+  background: #444;
+  color: white;
+  font-size: 11px;
+}
+
+.bj-hand-status.active {
+  background: #8b6c22;
+  color: #fff1bd;
+}
+
+.bj-hand-status.bust {
+  background: #8b3030;
+}
+
+.bj-hand-status.stood {
+  background: #315d43;
+}
+
+.bj-hand .bj-cards {
+  gap: 6px;
+}
+
+.bj-hand .bj-card {
+  width: 55px;
+  height: 78px;
+}
+
+.bj-hand .bj-card-symbol {
+  font-size: 26px;
+}
+
+.bj-hand .bj-score {
+  font-size: 30px;
+}
+
+.bj-hand-bet,
+.bj-hand-note {
+  margin: 7px 0 0;
+  color: #e5d49e;
+  font-size: 12px;
+}
+
+.bj-hand-result {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 9px;
+  border-radius: 7px;
+  background: rgba(0, 0, 0, 0.25);
+  font-size: 12px;
+}
+
+.bj-hand-result strong {
+  color: #f3d36f;
+}
+
+.bj-hand-result span {
+  color: #dce9df;
+}
+
+/* SPLITボタン */
+.bj-action-button.split {
+  background: #8b6c22;
+  color: #fff1bd;
+}
+
+.bj-action-button.split:hover {
+  background: #a88736;
+}
+
+/* スマートフォン */
+@media (max-width: 768px) {
+  .bj-hands {
+    grid-template-columns: 1fr;
+  }
+
+  .bj-actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
